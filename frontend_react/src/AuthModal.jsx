@@ -193,7 +193,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login', onAu
                 border: '1px dashed #cbd5e1',
                 padding: '10px 12px',
                 borderRadius: '8px',
-                fontSize: '11.5px',
+                fontSize: '13.5px',
                 color: '#64748b',
                 lineHeight: '1.5'
               }}>

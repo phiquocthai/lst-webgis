@@ -58,6 +58,8 @@ import {
 import AuthModal from './AuthModal';
 import UserProfilePopup from './UserProfilePopup';
 import Map3DView from './Map3DView';
+import './datasets.css';
+import { PredChart, ScatterPlot, ImportanceBars } from './TrainingViz';
 import WardListPanel from './WardListPanel';
 import MapFrameModal from './MapFrameModal';
 
@@ -515,6 +517,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
   const [stationDrawerOpen, setStationDrawerOpen] = useState(false);
   const [showForecast, setShowForecast] = useState(false);
   const [showDistricts, setShowDistricts] = useState(true);
+  const [showWardBorders, setShowWardBorders] = useState(true); // Bật/tắt đường ranh giới phường/xã
   const [showProvinces, setShowProvinces] = useState(false);
   const [geoProvinces, setGeoProvinces] = useState(null);
   const [geoDistricts, setGeoDistricts] = useState(null);
@@ -905,13 +908,13 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
     provinceLayerRef.current.addLayer(layer);
   }, [geoProvinces, showProvinces, activeTab]);
 
-  // Districts of TP.HCM (168 đơn vị hành chính sau sáp nhập, tô màu nhiệt độ LST dạng Choropleth)
+  // Districts of TP.HCM (167 đơn vị hành chính sau sáp nhập, tô màu nhiệt độ LST dạng Choropleth)
   useEffect(() => {
     if (!mapInstanceRef.current || !districtLayerRef.current) return;
     districtLayerRef.current.clearLayers();
     if (!showDistricts || !geoDistricts) return;
 
-    // Tạo bản đồ tra cứu LST theo ma_khu_vuc từ 168 xã/phường
+    // Tạo bản đồ tra cứu LST theo ma_khu_vuc từ 167 xã/phường
     const lstByKhuVuc = {};
     khuVucLst.forEach(p => {
       if (p.id) {
@@ -950,6 +953,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
           : '#94a3b8';
 
         return {
+          stroke: showWardBorders,
           color: strokeColor,
           weight: isMatch ? 1.1 : 0.4,
           opacity: isMatch ? 0.85 : 0.2,
@@ -979,7 +983,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
           { className: 'glass-panel', sticky: true }
         );
 
-        lyr.on('mouseover', () => lyr.setStyle({ fillOpacity: 0.88, weight: 2.2, color: '#f59e0b' }));
+        lyr.on('mouseover', () => lyr.setStyle({ fillOpacity: 0.88, stroke: true, weight: 2.2, color: '#f59e0b' }));
         lyr.on('mouseout', () => {
           let fillColor = '#38bdf8';
           if (info) {
@@ -989,6 +993,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
           }
           const defaultStroke = selectedIndicator === 'NDVI' ? '#065f46' : selectedIndicator === 'TVDI' ? '#b45309' : '#0369a1';
           lyr.setStyle({
+            stroke: showWardBorders,
             fillOpacity: info ? 0.68 : 0.20,
             weight: 0.9,
             color: defaultStroke,
@@ -1036,7 +1041,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
         mapInstanceRef.current._hasFitBounds = true;
       }
     }
-  }, [geoDistricts, khuVucLst, selectedIndicator, showDistricts, activeTab, thresholdFilter]);
+  }, [geoDistricts, khuVucLst, selectedIndicator, showDistricts, showWardBorders, activeTab, thresholdFilter]);
 
   // Hàm chọn Phường/Xã từ Select/Search: zoom tới ranh giới và mở popup chi tiết
   const handleSelectWard = (wardId) => {
@@ -1543,10 +1548,10 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                   {isAdmin ? 'AD' : 'ND'}
                 </div>
                 <div>
-                  <div style={{ fontSize: '12px', fontWeight: 600, color: '#0f172a' }}>
+                  <div style={{ fontSize: '14px', fontWeight: 600, color: '#0f172a' }}>
                     {isAdmin ? 'Quản trị viên' : 'Người dùng'}
                   </div>
-                  <div style={{ fontSize: '10px', color: isAdmin ? '#ef4444' : 'var(--accent-emerald)', fontWeight: 600 }}>
+                  <div style={{ fontSize: '12px', color: isAdmin ? '#ef4444' : 'var(--accent-emerald)', fontWeight: 600 }}>
                     ● {isAdmin ? 'Quyền Admin' : 'Khách xem'}
                   </div>
                 </div>
@@ -1698,6 +1703,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                 thresholdFilter={thresholdFilter}
                 currentDate={currentDateInfo.thoi_gian}
                 showObservation={showObservation}
+                showBorders={showWardBorders}
                 stations={getStationsWithLST(TRAM_VIEN_THAM_HCM, khuVucLst, lstPoints, currentDateInfo.thoi_gian)}
               />
             </div>
@@ -1778,7 +1784,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
               {/* CHỌN CHỈ SỐ LST / NDVI / TVDI (Giống Ảnh 3, 4) */}
               <div className="glass-panel" style={{ padding: '12px 14px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '12px', fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                  <span style={{ fontSize: '14px', fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                     CHỈ SỐ
                   </span>
                   <div style={{ display: 'flex', background: '#e2e8f0', padding: '3px', borderRadius: '10px', gap: '3px' }}>
@@ -1789,7 +1795,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                         border: 0,
                         padding: '5px 14px',
                         borderRadius: '7px',
-                        fontSize: '13px',
+                        fontSize: '15px',
                         fontWeight: 700,
                         cursor: 'pointer',
                         transition: 'all 0.2s',
@@ -1807,7 +1813,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                         border: 0,
                         padding: '5px 14px',
                         borderRadius: '7px',
-                        fontSize: '13px',
+                        fontSize: '15px',
                         fontWeight: 700,
                         cursor: 'pointer',
                         transition: 'all 0.2s',
@@ -1825,7 +1831,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                         border: 0,
                         padding: '5px 14px',
                         borderRadius: '7px',
-                        fontSize: '13px',
+                        fontSize: '15px',
                         fontWeight: 700,
                         cursor: 'pointer',
                         transition: 'all 0.2s',
@@ -1849,19 +1855,29 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                   </span>
                 </div>
                 <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '12px', cursor: 'pointer', fontWeight: 600, color: '#0891b2' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', cursor: 'pointer', fontWeight: 600, color: '#0891b2' }}>
                     <input
                       type="checkbox"
                       checked={showDistricts}
                       onChange={e => setShowDistricts(e.target.checked)}
                     />
                     <span>
-                      {selectedIndicator === 'LST' ? '🔥 Bản đồ phân vùng nhiệt LST (168 Phường/Xã)' :
-                       selectedIndicator === 'NDVI' ? '🌿 Bản đồ phân vùng thực vật NDVI (168 Phường/Xã)' :
-                       '☀️ Bản đồ phân vùng khô hạn TVDI (168 Phường/Xã)'}
+                      {selectedIndicator === 'LST' ? '🔥 Bản đồ phân vùng nhiệt LST (167 phường xã)' :
+                       selectedIndicator === 'NDVI' ? '🌿 Bản đồ phân vùng thực vật NDVI (167 phường xã)' :
+                       '☀️ Bản đồ phân vùng khô hạn TVDI (167 phường xã)'}
                     </span>
                   </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '12px', cursor: 'pointer' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={showWardBorders}
+                      onChange={e => setShowWardBorders(e.target.checked)}
+                    />
+                    <span style={{ fontWeight: showWardBorders ? 700 : 400 }}>
+                      Hiển thị đường ranh giới phường/xã
+                    </span>
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', cursor: 'pointer' }}>
                     <input
                       type="checkbox"
                       checked={showObservation}
@@ -1876,11 +1892,11 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                   {showObservation && (
                     <div className="station-subcontrols-panel">
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <span style={{ fontSize: '11px', color: '#38bdf8', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <span style={{ fontSize: '13px', color: '#38bdf8', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}>
                           <Radio size={13} />
                           Chế độ quan trắc viễn thám:
                         </span>
-                        <span style={{ fontSize: '10.5px', background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', padding: '1px 6px', borderRadius: '10px', fontWeight: 600 }}>
+                        <span style={{ fontSize: '12.5px', background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', padding: '1px 6px', borderRadius: '10px', fontWeight: 600 }}>
                           {stationMode === 'KEY' ? '10 Trạm Trọng Điểm' : '168 Điểm Lưới'}
                         </span>
                       </div>
@@ -1904,7 +1920,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                         </button>
                       </div>
 
-                      <div style={{ fontSize: '10.5px', color: '#94a3b8', lineHeight: '1.4' }}>
+                      <div style={{ fontSize: '12.5px', color: '#94a3b8', lineHeight: '1.4' }}>
                         {stationMode === 'KEY'
                           ? '• Hiển thị 10 đài quan trắc chuẩn GEE & AWS với cảm biến Landsat 8/9 Band 10 TIRS, hiệu ứng radar phát sóng.'
                           : '• Hiển thị 168 điểm ảnh viễn thám Landsat phủ kín các xã/phường.'}
@@ -1914,13 +1930,13 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       {stationMode === 'KEY' && (
                         <div style={{ borderTop: '1px dashed rgba(255, 255, 255, 0.1)', paddingTop: '6px' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                            <span style={{ fontSize: '10.5px', fontWeight: 600, color: 'var(--text-dim)' }}>
+                            <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-dim)' }}>
                               Tra cứu nhanh trạm:
                             </span>
                             <button
                               type="button"
                               onClick={() => setStationDrawerOpen(!stationDrawerOpen)}
-                              style={{ background: 'none', border: 'none', color: '#38bdf8', fontSize: '10.5px', cursor: 'pointer', padding: 0 }}
+                              style={{ background: 'none', border: 'none', color: '#38bdf8', fontSize: '12.5px', cursor: 'pointer', padding: 0 }}
                             >
                               {stationDrawerOpen ? 'Thu gọn ▲' : 'Xem danh sách ▼'}
                             </button>
@@ -1942,7 +1958,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                                       background: 'rgba(30, 41, 59, 0.6)',
                                       borderRadius: '4px',
                                       cursor: 'pointer',
-                                      fontSize: '11px',
+                                      fontSize: '13px',
                                       transition: 'background 0.15s ease'
                                     }}
                                     onMouseEnter={e => e.currentTarget.style.background = 'rgba(56, 189, 248, 0.2)'}
@@ -1952,7 +1968,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                                     <span style={{ color: 'var(--text-main)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '140px' }}>
                                       📡 {st.ten}
                                     </span>
-                                    <span style={{ color: c, fontWeight: 800, fontFamily: 'JetBrains Mono', fontSize: '10.5px' }}>
+                                    <span style={{ color: c, fontWeight: 800, fontFamily: 'JetBrains Mono', fontSize: '12.5px' }}>
                                       {st.lst}°C
                                     </span>
                                   </div>
@@ -1964,7 +1980,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       )}
                     </div>
                   )}
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '12px', cursor: 'pointer' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', cursor: 'pointer' }}>
                     <input
                       type="checkbox"
                       checked={showForecast}
@@ -2004,7 +2020,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                         <span>35.5°C</span>
                         <span>&gt;38.5°C</span>
                       </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
                         <span style={{ color: '#0066FF', fontWeight: 600 }}>Rất mát mẻ</span>
                         <span>Ổn định</span>
                         <span style={{ color: '#FF0000', fontWeight: 700 }}>Đảo nhiệt UHI</span>
@@ -2019,7 +2035,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                         <span>0.55</span>
                         <span>&gt;0.75</span>
                       </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
                         <span style={{ color: '#FF0000', fontWeight: 600 }}>Bê tông / Đất trống</span>
                         <span style={{ color: '#0000FF', fontWeight: 700 }}>Rừng rậm / Cây xanh dày</span>
                       </div>
@@ -2033,7 +2049,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                         <span>0.65</span>
                         <span>&gt;0.85</span>
                       </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
                         <span style={{ color: '#066b00', fontWeight: 600 }}>Rất ẩm / Đủ nước</span>
                         <span style={{ color: '#ff0000', fontWeight: 700 }}>Khô hạn gay gắt</span>
                       </div>
@@ -2075,15 +2091,15 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
             {/* Floating Right GIS Panel: Point & District Inspector */}
             <div className="gis-right-panel">
-              {/* KHỐI CHỌN & TRA CỨU PHƯỜNG / XÃ (168 đơn vị hành chính) */}
+              {/* KHỐI CHỌN & TRA CỨU PHƯỜNG / XÃ (167 đơn vị hành chính) */}
               <div className="glass-panel" style={{ padding: '14px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <label style={{ fontSize: '12px', fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <label style={{ fontSize: '14px', fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <MapIcon size={14} color="#0891b2" />
                     Khu vực (Phường / Xã)
                   </label>
-                  <span style={{ fontSize: '11px', color: '#0891b2', fontWeight: 600 }}>
-                    {khuVucList.length > 0 ? `${khuVucList.length} đơn vị` : '168 phường/xã'}
+                  <span style={{ fontSize: '13px', color: '#0891b2', fontWeight: 600 }}>
+                    {khuVucList.length > 0 ? `${khuVucList.length} đơn vị` : '167 phường xã'}
                   </span>
                 </div>
 
@@ -2097,7 +2113,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                     padding: '8px 12px',
                     borderRadius: '8px',
                     border: '1.5px solid #0891b2',
-                    fontSize: '13px',
+                    fontSize: '15px',
                     fontWeight: 600,
                     color: '#0f172a',
                     background: '#ffffff',
@@ -2132,7 +2148,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       padding: '6px 10px 6px 30px',
                       borderRadius: '6px',
                       border: '1px solid #cbd5e1',
-                      fontSize: '12px',
+                      fontSize: '14px',
                       background: '#f8fafc',
                       outline: 'none'
                     }}
@@ -2166,7 +2182,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                             }}
                             style={{
                               padding: '7px 12px',
-                              fontSize: '12px',
+                              fontSize: '14px',
                               cursor: 'pointer',
                               borderBottom: '1px solid #f1f5f9',
                               display: 'flex',
@@ -2176,7 +2192,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                             onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
                           >
                             <span style={{ fontWeight: 600, color: '#0f172a' }}>{kv.ten_khu_vuc}</span>
-                            <span style={{ color: '#64748b', fontSize: '11px' }}>{kv.loai_khu_vuc}</span>
+                            <span style={{ color: '#64748b', fontSize: '13px' }}>{kv.loai_khu_vuc}</span>
                           </div>
                         ))}
                     </div>
@@ -2200,59 +2216,59 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                   </div>
                   <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
-                      <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>Phân loại:</span>
-                      <span style={{ fontWeight: 600, fontSize: '12px', color: 'var(--accent-sky)' }}>{selectedPoint.type}</span>
+                      <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Phân loại:</span>
+                      <span style={{ fontWeight: 600, fontSize: '14px', color: 'var(--accent-sky)' }}>{selectedPoint.type}</span>
                     </div>
                     {selectedPoint.name && (
                       <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>Tên trạm:</span>
-                        <span style={{ fontWeight: 700, fontSize: '12px', color: '#f8fafc' }}>{selectedPoint.name}</span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Tên trạm:</span>
+                        <span style={{ fontWeight: 700, fontSize: '14px', color: '#f8fafc' }}>{selectedPoint.name}</span>
                       </div>
                     )}
                     <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
-                      <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>Thời gian:</span>
-                      <span style={{ fontWeight: 600, fontSize: '12px' }}>{selectedPoint.date}</span>
+                      <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Thời gian:</span>
+                      <span style={{ fontWeight: 600, fontSize: '14px' }}>{selectedPoint.date}</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
-                      <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>Nhiệt độ LST:</span>
-                      <span style={{ fontWeight: 800, fontSize: '16px', color: getLSTColor(selectedPoint.lst) }}>
+                      <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Nhiệt độ LST:</span>
+                      <span style={{ fontWeight: 800, fontSize: '17px', color: getLSTColor(selectedPoint.lst) }}>
                         {selectedPoint.lst}°C
                       </span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
-                      <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>Chỉ số thực vật (NDVI):</span>
-                      <span style={{ fontWeight: 600, fontSize: '12px', color: '#10b981' }}>{selectedPoint.ndvi}</span>
+                      <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Chỉ số thực vật (NDVI):</span>
+                      <span style={{ fontWeight: 600, fontSize: '14px', color: '#10b981' }}>{selectedPoint.ndvi}</span>
                     </div>
                     {selectedPoint.tvdi !== undefined && (
                       <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>Khô hạn (TVDI):</span>
-                        <span style={{ fontWeight: 600, fontSize: '12px', color: '#f59e0b' }}>{selectedPoint.tvdi}</span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Khô hạn (TVDI):</span>
+                        <span style={{ fontWeight: 600, fontSize: '14px', color: '#f59e0b' }}>{selectedPoint.tvdi}</span>
                       </div>
                     )}
                     {selectedPoint.sensor && (
-                      <div style={{ fontSize: '11px', color: '#cbd5e1', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
+                      <div style={{ fontSize: '13px', color: '#cbd5e1', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
                         <span style={{ color: 'var(--text-muted)', display: 'block', marginBottom: '2px' }}>Cảm biến viễn thám:</span>
                         <b>{selectedPoint.sensor}</b>
                       </div>
                     )}
                     {selectedPoint.note && (
-                      <div style={{ fontSize: '11px', color: 'var(--text-dim)', fontStyle: 'italic', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
+                      <div style={{ fontSize: '13px', color: 'var(--text-dim)', fontStyle: 'italic', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
                         {selectedPoint.note}
                       </div>
                     )}
                     {selectedPoint.rain !== undefined && selectedPoint.rain !== null && (
                       <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>Lượng mưa:</span>
-                        <span style={{ fontWeight: 600, fontSize: '12px' }}>{selectedPoint.rain} mm</span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Lượng mưa:</span>
+                        <span style={{ fontWeight: 600, fontSize: '14px' }}>{selectedPoint.rain} mm</span>
                       </div>
                     )}
                     {selectedPoint.humidity !== undefined && selectedPoint.humidity !== null && (
                       <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>Độ ẩm đất:</span>
-                        <span style={{ fontWeight: 600, fontSize: '12px' }}>{selectedPoint.humidity}%</span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Độ ẩm đất:</span>
+                        <span style={{ fontWeight: 600, fontSize: '14px' }}>{selectedPoint.humidity}%</span>
                       </div>
                     )}
-                    <div style={{ fontSize: '11px', color: 'var(--text-dim)', marginTop: '4px' }}>
+                    <div style={{ fontSize: '13px', color: 'var(--text-dim)', marginTop: '4px' }}>
                       Tọa độ WGS84: {selectedPoint.lat.toFixed(4)}°N, {selectedPoint.lng.toFixed(4)}°E
                     </div>
                   </div>
@@ -2273,13 +2289,13 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                   </div>
                   <div className="card-body">
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
-                      <h3 style={{ fontSize: '16px', color: 'var(--text-main)', margin: 0, fontWeight: 700 }}>{selectedDistrict.ten_khu_vuc}</h3>
-                      <span style={{ fontSize: '11px', color: '#0891b2', background: 'rgba(8, 145, 178, 0.1)', padding: '2px 8px', borderRadius: '12px', fontWeight: 600 }}>
+                      <h3 style={{ fontSize: '17px', color: 'var(--text-main)', margin: 0, fontWeight: 700 }}>{selectedDistrict.ten_khu_vuc}</h3>
+                      <span style={{ fontSize: '13px', color: '#0891b2', background: 'rgba(8, 145, 178, 0.1)', padding: '2px 8px', borderRadius: '12px', fontWeight: 600 }}>
                         {selectedDistrict.loai_khu_vuc}
                       </span>
                     </div>
 
-                    <div style={{ display: 'flex', gap: '12px', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '12px', borderBottom: '1px solid var(--border-color)', paddingBottom: '8px' }}>
+                    <div style={{ display: 'flex', gap: '12px', fontSize: '14px', color: 'var(--text-muted)', marginBottom: '12px', borderBottom: '1px solid var(--border-color)', paddingBottom: '8px' }}>
                       {selectedDistrict.dien_tich_km2 && (
                         <span>Diện tích: <b>{Number(selectedDistrict.dien_tich_km2).toFixed(2)} km²</b></span>
                       )}
@@ -2290,7 +2306,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
                     {/* Bảng Diễn biến LST theo từng năm */}
                     <div>
-                      <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <Thermometer size={14} color="#f97316" />
                         Diễn biến LST qua các năm (2021 – 2026):
                       </div>
@@ -2307,7 +2323,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                                 background: '#f8fafc',
                                 padding: '6px 10px',
                                 borderRadius: '8px',
-                                fontSize: '12px',
+                                fontSize: '14px',
                                 border: '1px solid var(--border-color)'
                               }}
                             >
@@ -2331,7 +2347,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                           ))}
                         </div>
                       ) : (
-                        <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontStyle: 'italic', padding: '8px 0' }}>
+                        <div style={{ fontSize: '13px', color: 'var(--text-muted)', fontStyle: 'italic', padding: '8px 0' }}>
                           Đang tải số liệu chuỗi thời gian...
                         </div>
                       )}
@@ -2340,11 +2356,11 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                 </div>
               ) : (
                 <div className="glass-panel" style={{ padding: '16px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-sky)', fontSize: '13px', fontWeight: 600 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-sky)', fontSize: '15px', fontWeight: 600 }}>
                     <ShieldAlert size={16} />
                     Chỉ dẫn Thao tác GIS
                   </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px', lineHeight: '1.5' }}>
+                  <div style={{ fontSize: '14px', color: 'var(--text-muted)', marginTop: '8px', lineHeight: '1.5' }}>
                     • Nhấp vào bất kỳ điểm trạm nào để xem nhiệt độ LST, chỉ số NDVI, lượng mưa và độ ẩm.<br />
                     • Nhấp vào ranh giới quận để tra cứu đặc điểm đảo nhiệt đô thị.<br />
                     • Sử dụng thanh trượt thời gian bên dưới để phát chuỗi thời gian 2021-2026.
@@ -2363,10 +2379,10 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                   </div>
                   <div className="card-body">
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                      <span style={{ fontSize: '15px', fontWeight: 700, color: 'var(--accent-sky)' }}>
+                      <span style={{ fontSize: '16px', fontWeight: 700, color: 'var(--accent-sky)' }}>
                         {stats.best_model.ten_model}
                       </span>
-                      <span style={{ fontSize: '11px', background: 'rgba(16, 185, 129, 0.2)', color: '#10b981', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
+                      <span style={{ fontSize: '13px', background: 'rgba(16, 185, 129, 0.2)', color: '#10b981', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
                         Tối ưu nhất
                       </span>
                     </div>
@@ -2456,7 +2472,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                 
                 {/* Chỉ số */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  <label style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Chỉ số quan trắc</label>
+                  <label style={{ fontSize: '13px', color: '#64748b', fontWeight: 600 }}>Chỉ số quan trắc</label>
                   <select
                     value={statsIndicator}
                     onChange={(e) => {
@@ -2470,7 +2486,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       padding: '7px 12px',
                       borderRadius: '8px',
                       border: '1px solid #cbd5e1',
-                      fontSize: '13px',
+                      fontSize: '15px',
                       fontWeight: 600,
                       color: '#0f172a',
                       background: '#ffffff',
@@ -2486,7 +2502,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
                 {/* Tháng */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  <label style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Tháng quan trắc</label>
+                  <label style={{ fontSize: '13px', color: '#64748b', fontWeight: 600 }}>Tháng quan trắc</label>
                   <select
                     value={statsMonth || (timeline[selectedDateIdx]?.thoi_gian?.substring(0, 7)) || '2025-12'}
                     onChange={(e) => setStatsMonth(e.target.value)}
@@ -2494,7 +2510,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       padding: '7px 12px',
                       borderRadius: '8px',
                       border: '1px solid #cbd5e1',
-                      fontSize: '13px',
+                      fontSize: '15px',
                       fontWeight: 600,
                       color: '#0f172a',
                       background: '#ffffff',
@@ -2522,7 +2538,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
                 {/* Nguồn */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  <label style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Nguồn viễn thám</label>
+                  <label style={{ fontSize: '13px', color: '#64748b', fontWeight: 600 }}>Nguồn viễn thám</label>
                   <select
                     value={statsSource}
                     onChange={(e) => setStatsSource(e.target.value)}
@@ -2530,7 +2546,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       padding: '7px 12px',
                       borderRadius: '8px',
                       border: '1px solid #cbd5e1',
-                      fontSize: '13px',
+                      fontSize: '15px',
                       fontWeight: 600,
                       color: '#0f172a',
                       background: '#ffffff',
@@ -2546,7 +2562,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
                 {/* Điều kiện lọc ngưỡng */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  <label style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Điều kiện lọc</label>
+                  <label style={{ fontSize: '13px', color: '#64748b', fontWeight: 600 }}>Điều kiện lọc</label>
                   <select
                     value={statsCondition}
                     onChange={(e) => setStatsCondition(e.target.value)}
@@ -2554,7 +2570,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       padding: '7px 12px',
                       borderRadius: '8px',
                       border: '1px solid #cbd5e1',
-                      fontSize: '13px',
+                      fontSize: '15px',
                       fontWeight: 600,
                       color: '#0f172a',
                       background: '#ffffff',
@@ -2570,7 +2586,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
                 {/* Giá trị ngưỡng (chỉ bật khi không chọn ALL) */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  <label style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
+                  <label style={{ fontSize: '13px', color: '#64748b', fontWeight: 600 }}>
                     Ngưỡng {statsIndicator === 'LST' ? '(°C)' : '(0.0 - 1.0)'}
                   </label>
                   <input
@@ -2586,7 +2602,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       padding: '7px 10px',
                       borderRadius: '8px',
                       border: '1px solid #cbd5e1',
-                      fontSize: '13px',
+                      fontSize: '15px',
                       fontWeight: 600,
                       color: statsCondition === 'ALL' ? '#94a3b8' : '#0f172a',
                       background: statsCondition === 'ALL' ? '#f1f5f9' : '#ffffff'
@@ -2596,7 +2612,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
                 {/* Ô tìm kiếm nhanh phường/xã */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: 1, minWidth: '180px' }}>
-                  <label style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Tìm tên phường/xã</label>
+                  <label style={{ fontSize: '13px', color: '#64748b', fontWeight: 600 }}>Tìm tên phường/xã</label>
                   <input
                     type="text"
                     placeholder="Gõ tên để tìm nhanh..."
@@ -2606,7 +2622,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       padding: '7px 12px',
                       borderRadius: '8px',
                       border: '1px solid #cbd5e1',
-                      fontSize: '13px',
+                      fontSize: '15px',
                       color: '#0f172a',
                       background: '#ffffff'
                     }}
@@ -2614,7 +2630,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                 </div>
 
                 {statsLoading && (
-                  <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: '#0891b2', fontWeight: 600 }}>
+                  <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', color: '#0891b2', fontWeight: 600 }}>
                     <div className="spinner" style={{ width: '14px', height: '14px' }} />
                     Đang tổng hợp...
                   </div>
@@ -2623,7 +2639,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
               {/* Hàng nút gợi ý ngưỡng nhanh khoa học (Presets) */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', borderTop: '1px dashed #e2e8f0', paddingTop: '10px' }}>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: '#64748b' }}>Gợi ý ngưỡng:</span>
+                <span style={{ fontSize: '13px', fontWeight: 700, color: '#64748b' }}>Gợi ý ngưỡng:</span>
                 
                 {statsIndicator === 'LST' && (
                   <>
@@ -2633,7 +2649,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       style={{
                         padding: '3px 9px',
                         borderRadius: '20px',
-                        fontSize: '11px',
+                        fontSize: '13px',
                         fontWeight: 600,
                         cursor: 'pointer',
                         border: '1px solid #cbd5e1',
@@ -2649,7 +2665,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       style={{
                         padding: '3px 9px',
                         borderRadius: '20px',
-                        fontSize: '11px',
+                        fontSize: '13px',
                         fontWeight: 600,
                         cursor: 'pointer',
                         border: '1px solid #facc15',
@@ -2665,7 +2681,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       style={{
                         padding: '3px 9px',
                         borderRadius: '20px',
-                        fontSize: '11px',
+                        fontSize: '13px',
                         fontWeight: 600,
                         cursor: 'pointer',
                         border: '1px solid #fb923c',
@@ -2681,7 +2697,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       style={{
                         padding: '3px 9px',
                         borderRadius: '20px',
-                        fontSize: '11px',
+                        fontSize: '13px',
                         fontWeight: 600,
                         cursor: 'pointer',
                         border: '1px solid #f87171',
@@ -2697,7 +2713,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       style={{
                         padding: '3px 9px',
                         borderRadius: '20px',
-                        fontSize: '11px',
+                        fontSize: '13px',
                         fontWeight: 600,
                         cursor: 'pointer',
                         border: '1px solid #60a5fa',
@@ -2718,7 +2734,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       style={{
                         padding: '3px 9px',
                         borderRadius: '20px',
-                        fontSize: '11px',
+                        fontSize: '13px',
                         fontWeight: 600,
                         cursor: 'pointer',
                         border: '1px solid #cbd5e1',
@@ -2734,7 +2750,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       style={{
                         padding: '3px 9px',
                         borderRadius: '20px',
-                        fontSize: '11px',
+                        fontSize: '13px',
                         fontWeight: 600,
                         cursor: 'pointer',
                         border: '1px solid #f87171',
@@ -2750,7 +2766,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       style={{
                         padding: '3px 9px',
                         borderRadius: '20px',
-                        fontSize: '11px',
+                        fontSize: '13px',
                         fontWeight: 600,
                         cursor: 'pointer',
                         border: '1px solid #fbbf24',
@@ -2766,7 +2782,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       style={{
                         padding: '3px 9px',
                         borderRadius: '20px',
-                        fontSize: '11px',
+                        fontSize: '13px',
                         fontWeight: 600,
                         cursor: 'pointer',
                         border: '1px solid #34d399',
@@ -2787,7 +2803,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       style={{
                         padding: '3px 9px',
                         borderRadius: '20px',
-                        fontSize: '11px',
+                        fontSize: '13px',
                         fontWeight: 600,
                         cursor: 'pointer',
                         border: '1px solid #cbd5e1',
@@ -2803,7 +2819,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       style={{
                         padding: '3px 9px',
                         borderRadius: '20px',
-                        fontSize: '11px',
+                        fontSize: '13px',
                         fontWeight: 600,
                         cursor: 'pointer',
                         border: '1px solid #fbbf24',
@@ -2819,7 +2835,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       style={{
                         padding: '3px 9px',
                         borderRadius: '20px',
-                        fontSize: '11px',
+                        fontSize: '13px',
                         fontWeight: 600,
                         cursor: 'pointer',
                         border: '1px solid #fb923c',
@@ -2835,7 +2851,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       style={{
                         padding: '3px 9px',
                         borderRadius: '20px',
-                        fontSize: '11px',
+                        fontSize: '13px',
                         fontWeight: 600,
                         cursor: 'pointer',
                         border: '1px solid #f87171',
@@ -2851,7 +2867,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       style={{
                         padding: '3px 9px',
                         borderRadius: '20px',
-                        fontSize: '11px',
+                        fontSize: '13px',
                         fontWeight: 600,
                         cursor: 'pointer',
                         border: '1px solid #38bdf8',
@@ -2872,13 +2888,13 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
               {/* CỘT TRÁI: GIÁ TRỊ TRUNG BÌNH THEO KHU VỰC (HORIZONTAL BAR CHART) */}
               <div style={{ background: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', padding: '20px', display: 'flex', flexDirection: 'column' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                  <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a', margin: 0 }}>
+                  <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', margin: 0 }}>
                     Giá trị trung bình theo khu vực ({statsIndicator})
                   </h3>
                   {(() => {
                     const filtered = getFilteredStatsItems();
                     return (
-                      <span style={{ fontSize: '11px', fontWeight: 700, color: '#0891b2', background: '#ecfeff', padding: '3px 8px', borderRadius: '12px' }}>
+                      <span style={{ fontSize: '13px', fontWeight: 700, color: '#0891b2', background: '#ecfeff', padding: '3px 8px', borderRadius: '12px' }}>
                         {filtered.length} / 167 phường {statsCondition !== 'ALL' ? `(${statsCondition === 'GTE' ? '≥' : '≤'} ${statsThreshold}${statsIndicator === 'LST' ? '°C' : ''})` : ''}
                       </span>
                     );
@@ -2946,7 +2962,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                           style={{
                             display: 'flex',
                             alignItems: 'center',
-                            fontSize: '12px',
+                            fontSize: '14px',
                             gap: '12px',
                             position: 'relative',
                             padding: '2px 0'
@@ -2993,7 +3009,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                                 color: '#ffffff',
                                 padding: '4px 10px',
                                 borderRadius: '6px',
-                                fontSize: '11px',
+                                fontSize: '13px',
                                 fontWeight: 600,
                                 zIndex: 20,
                                 boxShadow: '0 4px 12px rgba(0,0,0,0.25)',
@@ -3011,7 +3027,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                 </div>
 
                 {/* Trục X số liệu dưới chân biểu đồ */}
-                <div style={{ borderTop: '1px solid #cbd5e1', paddingTop: '8px', marginTop: '12px', display: 'flex', justifyContent: 'space-between', paddingLeft: '137px', fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
+                <div style={{ borderTop: '1px solid #cbd5e1', paddingTop: '8px', marginTop: '12px', display: 'flex', justifyContent: 'space-between', paddingLeft: '137px', fontSize: '13px', color: '#64748b', fontWeight: 600 }}>
                   {statsIndicator === 'LST' ? (
                     <>
                       <span>24°C</span>
@@ -3035,17 +3051,17 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
               {/* CỘT PHẢI: BẢNG THỐNG KÊ CHI TIẾT (TABLE VIEW) */}
               <div style={{ background: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 <div style={{ padding: '14px 20px', borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a', margin: 0 }}>
+                  <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', margin: 0 }}>
                     Bảng thống kê chi tiết
                   </h3>
-                  <div style={{ fontSize: '11px', color: '#64748b' }}>
+                  <div style={{ fontSize: '13px', color: '#64748b' }}>
                     Đơn vị: <b>{statsIndicator === 'LST' ? '°C' : 'Chỉ số (0-1)'}</b>
                   </div>
                 </div>
 
                 {/* Table Scrollable Container */}
                 <div style={{ flex: 1, overflowX: 'auto', overflowY: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'right' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14px', textAlign: 'right' }}>
                     <thead>
                       <tr style={{ background: '#f8fafc', color: '#64748b', borderBottom: '1.5px solid #e2e8f0', userSelect: 'none' }}>
                         <th
@@ -3100,7 +3116,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                           <td style={{ padding: '10px 10px' }}>{statsData.city_summary.dien_tich_km2}</td>
                           <td style={{ padding: '10px 10px' }}>100%</td>
                           <td style={{ padding: '10px 10px', textAlign: 'center' }}>
-                            <span style={{ padding: '2px 8px', borderRadius: '10px', fontSize: '10px', fontWeight: 700, background: '#e0f2fe', color: '#0369a1' }}>
+                            <span style={{ padding: '2px 8px', borderRadius: '10px', fontSize: '12px', fontWeight: 700, background: '#e0f2fe', color: '#0369a1' }}>
                               ĐÔ THỊ
                             </span>
                           </td>
@@ -3143,15 +3159,15 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                           // Mức độ cảnh báo
                           const warn = row.muc_do_canh_bao || 'AN_TOAN';
                           const warnBadge = warn === 'CAO' ? (
-                            <span style={{ padding: '2px 8px', borderRadius: '10px', fontSize: '10px', fontWeight: 700, background: '#fee2e2', color: '#b91c1c' }}>
+                            <span style={{ padding: '2px 8px', borderRadius: '10px', fontSize: '12px', fontWeight: 700, background: '#fee2e2', color: '#b91c1c' }}>
                               NGUY CƠ CAO
                             </span>
                           ) : warn === 'TRUNG_BINH' ? (
-                            <span style={{ padding: '2px 8px', borderRadius: '10px', fontSize: '10px', fontWeight: 700, background: '#fef3c7', color: '#b45309' }}>
+                            <span style={{ padding: '2px 8px', borderRadius: '10px', fontSize: '12px', fontWeight: 700, background: '#fef3c7', color: '#b45309' }}>
                               CẢNH BÁO
                             </span>
                           ) : (
-                            <span style={{ padding: '2px 8px', borderRadius: '10px', fontSize: '10px', fontWeight: 600, background: '#ecfdf5', color: '#047857' }}>
+                            <span style={{ padding: '2px 8px', borderRadius: '10px', fontSize: '12px', fontWeight: 600, background: '#ecfdf5', color: '#047857' }}>
                               AN TOÀN
                             </span>
                           );
@@ -3192,7 +3208,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                 </div>
 
                 {/* Footer Chú thích */}
-                <div style={{ padding: '10px 20px', borderTop: '1px solid #e2e8f0', background: '#f8fafc', fontSize: '11px', color: '#64748b', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ padding: '10px 20px', borderTop: '1px solid #e2e8f0', background: '#f8fafc', fontSize: '13px', color: '#64748b', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span>Dữ liệu tính toán từ 167 phường/xã TP.HCM. Bấm tiêu đề cột để sắp xếp.</span>
                   <span style={{ fontWeight: 600, color: '#0891b2' }}>
                     Hiển thị: {getFilteredStatsItems().length} / 167 phường/xã {statsCondition !== 'ALL' ? `(${statsCondition === 'GTE' ? '≥' : '≤'} ${statsThreshold}${statsIndicator === 'LST' ? '°C' : ''})` : ''}
@@ -3215,7 +3231,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                   <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#0f172a', margin: '0 0 6px 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <span>LST tháng {tsMonth} qua các năm · {tsData?.ten_khu_vuc || 'TP.HCM'}</span>
                   </h2>
-                  <div style={{ fontSize: '13px', color: '#475569' }}>
+                  <div style={{ fontSize: '15px', color: '#475569' }}>
                     {tsData?.insight_text || `Từ 2021 đến 2025 LST tháng ${tsMonth} đang tải...`}
                   </div>
                 </div>
@@ -3224,7 +3240,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                   {/* Chọn Phường / Xã */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Khu vực:</span>
+                    <span style={{ fontSize: '14px', color: '#64748b', fontWeight: 600 }}>Khu vực:</span>
                     <select
                       value={tsWardId}
                       onChange={(e) => setTsWardId(e.target.value)}
@@ -3232,7 +3248,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                         padding: '6px 10px',
                         borderRadius: '6px',
                         border: '1px solid #cbd5e1',
-                        fontSize: '12px',
+                        fontSize: '14px',
                         fontWeight: 600,
                         color: '#0f172a',
                         background: '#ffffff',
@@ -3254,7 +3270,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
                   {/* Chọn Tháng */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Tháng:</span>
+                    <span style={{ fontSize: '14px', color: '#64748b', fontWeight: 600 }}>Tháng:</span>
                     <select
                       value={tsMonth}
                       onChange={(e) => setTsMonth(Number(e.target.value))}
@@ -3262,7 +3278,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                         padding: '6px 12px',
                         borderRadius: '6px',
                         border: '1px solid #cbd5e1',
-                        fontSize: '12px',
+                        fontSize: '14px',
                         fontWeight: 700,
                         color: '#0f172a',
                         background: '#ffffff',
@@ -3393,10 +3409,10 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
               {/* CỘT TRÁI: LST THEO THÁNG (CHUỖI LIÊN TỤC 12 THÁNG/NĂM CÓ DẢI BÓNG DỰ BÁO) */}
               <div style={{ background: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', padding: '20px', display: 'flex', flexDirection: 'column' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a', margin: 0 }}>
+                  <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', margin: 0 }}>
                     LST theo tháng · {tsData?.ten_khu_vuc || 'TP.HCM'}
                   </h3>
-                  <span style={{ fontSize: '11px', color: '#94a3b8' }}>Bấm vào biểu đồ để chọn tháng</span>
+                  <span style={{ fontSize: '13px', color: '#94a3b8' }}>Bấm vào biểu đồ để chọn tháng</span>
                 </div>
 
                 {/* SVG Line Chart Monthly Cycle */}
@@ -3506,7 +3522,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                 </div>
 
                 {/* Chú giải đường line */}
-                <div style={{ display: 'flex', gap: '16px', fontSize: '11px', color: '#64748b', marginTop: '12px', justifyContent: 'center' }}>
+                <div style={{ display: 'flex', gap: '16px', fontSize: '13px', color: '#64748b', marginTop: '12px', justifyContent: 'center' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <div style={{ width: '16px', height: '3px', background: '#0f766e', borderRadius: '2px' }} />
                     <span>Hiện trạng GEE</span>
@@ -3525,7 +3541,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
               {/* CỘT PHẢI: XẾP HẠNG PHƯỜNG / XÃ (Làm lại kỹ theo Ảnh 4) */}
               <div style={{ background: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', padding: '20px', display: 'flex', flexDirection: 'column' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                  <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
                     <BarChart3 size={16} color="#0891b2" />
                     <span>Xếp hạng phường/xã</span>
                   </h3>
@@ -3540,7 +3556,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       border: '1px solid #cbd5e1',
                       borderRadius: '6px',
                       padding: '4px 8px',
-                      fontSize: '11px',
+                      fontSize: '13px',
                       fontWeight: 600,
                       color: '#0891b2',
                       cursor: 'pointer',
@@ -3552,20 +3568,20 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                     <span>{tsRankingOrder === 'DESC' ? 'Xem mát nhất' : 'Xem nóng nhất'}</span>
                   </button>
                 </div>
-                <div style={{ fontSize: '11px', color: '#64748b', marginBottom: '16px' }}>
+                <div style={{ fontSize: '13px', color: '#64748b', marginBottom: '16px' }}>
                   LST trung bình {tsData?.forecast_period || `tháng ${tsMonth.toString().padStart(2, '0')}/2025`}, Hiện trạng ({tsRankingOrder === 'DESC' ? '15 phường/xã nóng nhất' : '15 phường/xã mát nhất'})
                 </div>
 
                 {/* Danh sách thanh progress bar xếp hạng */}
                 <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', paddingRight: '4px' }}>
                   {tsLoading && (
-                    <div style={{ padding: '24px', textAlign: 'center', color: '#64748b', fontSize: '12px' }}>
+                    <div style={{ padding: '24px', textAlign: 'center', color: '#64748b', fontSize: '14px' }}>
                       <div className="spinner" style={{ width: '16px', height: '16px', margin: '0 auto 8px auto' }} />
                       Đang cập nhật bảng xếp hạng...
                     </div>
                   )}
                   {!tsLoading && (tsData?.rankings || []).length === 0 && (
-                    <div style={{ color: '#94a3b8', fontSize: '12px', padding: '20px', textAlign: 'center' }}>
+                    <div style={{ color: '#94a3b8', fontSize: '14px', padding: '20px', textAlign: 'center' }}>
                       Chưa có dữ liệu phường/xã cho tháng này.
                     </div>
                   )}
@@ -3588,7 +3604,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                         style={{
                           display: 'flex',
                           alignItems: 'center',
-                          fontSize: '12px',
+                          fontSize: '14px',
                           gap: '8px',
                           padding: '3px 0'
                         }}
@@ -3604,7 +3620,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            fontSize: '10px',
+                            fontSize: '12px',
                             fontWeight: 700,
                             flexShrink: 0
                           }}
@@ -3642,7 +3658,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
                         {/* Điểm số LST kèm đơn vị */}
                         <span style={{ width: '58px', textAlign: 'right', fontWeight: 700, color: '#0f172a', whiteSpace: 'nowrap' }}>
-                          {rk.lst} <span style={{ fontSize: '10px', fontWeight: 500, color: '#64748b' }}>°C</span>
+                          {rk.lst} <span style={{ fontSize: '12px', fontWeight: 500, color: '#64748b' }}>°C</span>
                         </span>
                       </div>
                     );
@@ -3655,280 +3671,211 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
         )}
 
         {/* ================= TAB 2: AI TRAINING LAB ================= */}
-        {activeTab === 'training' && (
-          <div style={{ flex: 1, padding: '24px', overflowY: 'auto', display: 'flex', gap: '24px' }}>
-            {/* Form Column */}
-            <div style={{ width: '420px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div className="glass-panel">
-                <div className="card-header">
-                  <span className="card-title">
-                    <Cpu size={16} color="#22d3ee" />
-                    Cấu hình Huấn luyện Mô hình AI
-                  </span>
-                </div>
-                <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  {/* Select Model */}
-                  <div>
-                    <label className="form-label">Chọn Mô hình AI Dự báo</label>
-                    <select
-                      className="styled-select"
-                      value={selectedModelId}
-                      onChange={e => setSelectedModelId(e.target.value)}
-                    >
-                      {modelsList.map(m => (
-                        <option key={m.ma_model} value={m.ma_model}>
-                          {m.ten_model} ({m.loai_model})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* Handling Missing */}
-                  <div>
-                    <label className="form-label">Xử lý Giá trị Khuyết thiếu</label>
-                    <select
-                      className="styled-select"
-                      value={missingStrategy}
-                      onChange={e => setMissingStrategy(e.target.value)}
-                    >
-                      <option value="Noi_suy_tuyen_tinh">Nội suy Tuyến tính theo Chuỗi thời gian</option>
-                      <option value="Loai_bo">Loại bỏ hàng khuyết thiếu (Drop Missing)</option>
-                    </select>
-                  </div>
-
-                  {/* Outlier Detection */}
-                  <div>
-                    <label className="form-label">Phát hiện & Xử lý Ngoại lai (Outliers)</label>
-                    <select
-                      className="styled-select"
-                      value={outlierStrategy}
-                      onChange={e => setOutlierStrategy(e.target.value)}
-                    >
-                      <option value="IQR">Khoảng Tứ phân vị (IQR Filter 1.5x)</option>
-                      <option value="Z-score">Ngưỡng Chuẩn hóa Z-Score (&gt; 3.0 std)</option>
-                    </select>
-                  </div>
-
-                  {/* Normalization */}
-                  <div>
-                    <label className="form-label">Phương pháp Chuẩn hóa Dữ liệu</label>
-                    <select
-                      className="styled-select"
-                      value={normMethod}
-                      onChange={e => setNormMethod(e.target.value)}
-                    >
-                      <option value="Min-Max">Min-Max Scaling [0, 1] (Tránh rò rỉ dữ liệu)</option>
-                      <option value="Z-score">Chuẩn hóa Z-Score (Mean=0, Std=1)</option>
-                      <option value="Khong">Không chuẩn hóa (Dữ liệu gốc)</option>
-                    </select>
-                  </div>
-
-                  {/* Role Warning Banner if Not Admin */}
-                  {!isAdmin && (
-                    <div style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      padding: '10px 12px',
-                      background: 'rgba(245, 158, 11, 0.12)',
-                      border: '1px solid rgba(245, 158, 11, 0.35)',
-                      borderRadius: '8px',
-                      fontSize: '11.5px',
-                      color: '#fef08a',
-                      marginTop: '4px'
-                    }}>
-                      <Lock size={15} color="#f59e0b" style={{ flexShrink: 0 }} />
-                      <span>Chỉ Quản trị viên (ADMIN) mới được quyền khởi chạy huấn luyện mô hình vào CSDL.</span>
-                    </div>
-                  )}
-
-                  {/* Action Button */}
-                  <button
-                    className="btn-primary"
-                    onClick={handleStartTraining}
-                    disabled={trainingLoading || !isAdmin}
-                    style={{
-                      marginTop: '10px',
-                      opacity: isAdmin ? 1 : 0.6,
-                      cursor: isAdmin ? 'pointer' : 'not-allowed',
-                      background: isAdmin ? 'linear-gradient(135deg, #0891b2, #ea580c)' : '#334155'
-                    }}
-                    title={isAdmin ? 'Khởi chạy huấn luyện mô hình' : 'Yêu cầu quyền Quản trị viên (ADMIN)'}
-                  >
-                    {trainingLoading ? (
-                      <>Đang chạy Huấn luyện AI & Tính toán 4 Chỉ số...</>
-                    ) : (
-                      <>
-                        {isAdmin ? <Sparkles size={16} /> : <Lock size={16} />}
-                        {isAdmin ? 'Khởi chạy Huấn luyện & Đánh giá' : 'Khóa: Yêu cầu quyền ADMIN'}
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              {/* Data Split Architecture Card */}
-              <div className="glass-panel" style={{ padding: '16px' }}>
-                <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '8px' }}>
-                  Phân chia Dữ liệu Huấn luyện & Kiểm định
-                </div>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: '1.6' }}>
-                  Hệ thống tuân thủ nghiêm ngặt nguyên tắc chuỗi thời gian (Chronological Split):
-                  <div style={{ display: 'flex', gap: '8px', margin: '10px 0' }}>
-                    <div style={{ flex: 7, background: 'rgba(34, 211, 238, 0.2)', padding: '6px', borderRadius: '4px', textAlign: 'center', fontSize: '11px', color: '#0891b2' }}>
-                      Train (70%)
-                    </div>
-                    <div style={{ flex: 1.5, background: 'rgba(245, 158, 11, 0.2)', padding: '6px', borderRadius: '4px', textAlign: 'center', fontSize: '11px', color: '#f59e0b' }}>
-                      Val (15%)
-                    </div>
-                    <div style={{ flex: 1.5, background: 'rgba(16, 185, 129, 0.2)', padding: '6px', borderRadius: '4px', textAlign: 'center', fontSize: '11px', color: '#10b981' }}>
-                      Test (15%)
-                    </div>
-                  </div>
-                  Các tham số chuẩn hóa Min-Max chỉ được tính trên tập Train để ngăn chặn triệt để hiện tượng rò rỉ thông tin (Data Leakage).
-                </div>
+        {activeTab === 'training' && (() => {
+          const fm = (v, suf = '') => (v === null || v === undefined ? '—' : `${v}${suf}`);
+          const tr = trainingResult;
+          const saved = tienXuLyList && tienXuLyList.length > 0 ? tienXuLyList[0] : null;
+          const trainEnd = tr?.split?.train_end || (saved ? String(saved.ngay_ket_thuc_train).substring(0, 10) : '2023-12-31');
+          const valEnd = tr?.split?.val_end || (saved ? String(saved.ngay_ket_thuc_val).substring(0, 10) : '2024-12-31');
+          const rows = tr?.split?.rows;
+          const totalRows = rows ? rows.train + rows.val + rows.test : 0;
+          const pct = (n) => (totalRows ? Math.round((n / totalRows) * 100) : null);
+          const skill = tr?.skill_vs_climatology_pct;
+          const verdictCls = skill === null || skill === undefined ? 'weak' : skill >= 10 ? 'good' : skill > 0 ? 'weak' : 'bad';
+          const metricRow = (label, m, hl) => (
+            <tr className={hl ? 'hl' : ''} key={label}>
+              <td>{label}</td>
+              <td className="dsx-mono">{fm(m?.mae)}</td>
+              <td className="dsx-mono">{fm(m?.rmse)}</td>
+              <td className="dsx-mono">{fm(m?.r2)}</td>
+              <td className="dsx-mono">{fm(m?.mape, '%')}</td>
+              <td className="dsx-mono">{fm(m?.n)}</td>
+            </tr>
+          );
+          const metricTable = (title, which) => (
+            <div>
+              <div className="dsx-sub" style={{ marginBottom: 8 }}><span>{title}</span></div>
+              <div className="dsx-table-wrap" style={{ maxHeight: 'none' }}>
+                <table className="dsx-table">
+                  <thead><tr><th>Mô hình</th><th>MAE °C</th><th>RMSE °C</th><th>R²</th><th>MAPE</th><th>Số mẫu</th></tr></thead>
+                  <tbody>
+                    {metricRow(tr.model, which === 'val' ? tr.val_metrics : tr.test_metrics, true)}
+                    {metricRow('Climatology (cơ sở)', tr.baselines?.climatology?.[which])}
+                    {metricRow('Persistence (cơ sở)', tr.baselines?.persistence?.[which])}
+                  </tbody>
+                </table>
               </div>
             </div>
+          );
+          return (
+          <div className="dsx">
+            <div className="dsx-wrap">
+              <div className="dsx-head">
+                <div>
+                  <h1>Huấn luyện AI</h1>
+                  <p>Chọn mô hình và cách tiền xử lý, rồi so với hai mô hình cơ sở để biết AI có thật sự tốt hơn đoán theo mùa.</p>
+                </div>
+              </div>
 
-            {/* Results Column */}
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {trainingResult ? (
-                <div className="glass-panel">
-                  <div className="card-header" style={{ background: 'rgba(16, 185, 129, 0.15)' }}>
-                    <span className="card-title" style={{ color: '#10b981' }}>
-                      <CheckCircle2 size={16} color="#10b981" />
-                      Huấn luyện Thành công: {trainingResult.model} (Mã chạy: #{trainingResult.ma_training})
-                    </span>
-                    <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                      Thời gian chạy: {trainingResult.execution_seconds}s
-                    </span>
+              <div className="dsx-split-train">
+                {/* ---- Cấu hình ---- */}
+                <section className="dsx-card">
+                  <h2>Cấu hình</h2>
+                  <div className="dsx-field">
+                    <label htmlFor="t-model">Mô hình dự báo</label>
+                    <select id="t-model" className="dsx-select" value={selectedModelId} onChange={e => setSelectedModelId(e.target.value)}>
+                      {modelsList.map(m => <option key={m.ma_model} value={m.ma_model}>{m.ten_model} ({m.loai_model})</option>)}
+                    </select>
                   </div>
-                  <div className="card-body">
-                    <h4 style={{ fontSize: '13px', color: 'var(--text-main)', marginBottom: '12px' }}>
-                      Kết quả 4 Chỉ số Đánh giá Hiệu năng (Performance Metrics):
-                    </h4>
+                  <div className="dsx-field">
+                    <label htmlFor="t-miss">Xử lý giá trị thiếu</label>
+                    <select id="t-miss" className="dsx-select" value={missingStrategy} onChange={e => setMissingStrategy(e.target.value)}>
+                      <option value="Noi_suy_tuyen_tinh">Điền theo giá trị kỳ trước</option>
+                      <option value="Loai_bo">Loại bỏ hàng thiếu</option>
+                    </select>
+                  </div>
+                  <div className="dsx-field">
+                    <label htmlFor="t-out">Xử lý ngoại lai (ngưỡng tính trên Train)</label>
+                    <select id="t-out" className="dsx-select" value={outlierStrategy} onChange={e => setOutlierStrategy(e.target.value)}>
+                      <option value="IQR">Tứ phân vị (IQR 1.5x)</option>
+                      <option value="Z-score">Z-score (&gt; 3 std)</option>
+                      <option value="Nguong_hop_ly">Ngưỡng vật lý 15–60 °C</option>
+                    </select>
+                  </div>
+                  <div className="dsx-field">
+                    <label htmlFor="t-norm">Chuẩn hóa đặc trưng (fit trên Train)</label>
+                    <select id="t-norm" className="dsx-select" value={normMethod} onChange={e => setNormMethod(e.target.value)}>
+                      <option value="Min-Max">Min-Max [0, 1]</option>
+                      <option value="Z-score">Z-score</option>
+                      <option value="Khong">Không chuẩn hóa</option>
+                    </select>
+                  </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px' }}>
-                      {/* Validation Metrics */}
-                      <div style={{ background: 'var(--bg-inset)', padding: '14px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-                        <div style={{ fontSize: '12px', fontWeight: 700, color: '#f59e0b', marginBottom: '8px' }}>
-                          Tập Kiểm định (Validation Set)
-                        </div>
-                        <div className="metrics-grid">
-                          <div className="metric-box">
-                            <div className="metric-name">MAE (°C)</div>
-                            <div className="metric-val">{trainingResult.val_metrics.mae}</div>
-                            <div className="metric-sub">Sai số tuyệt đối TB</div>
-                          </div>
-                          <div className="metric-box">
-                            <div className="metric-name">RMSE (°C)</div>
-                            <div className="metric-val">{trainingResult.val_metrics.rmse}</div>
-                            <div className="metric-sub">Căn bậc 2 sai số toàn phương</div>
-                          </div>
-                          <div className="metric-box">
-                            <div className="metric-name">R² Score</div>
-                            <div className="metric-val" style={{ color: '#10b981' }}>{trainingResult.val_metrics.r2}</div>
-                            <div className="metric-sub">Hệ số tương quan</div>
-                          </div>
-                          <div className="metric-box">
-                            <div className="metric-name">MAPE (%)</div>
-                            <div className="metric-val">{trainingResult.val_metrics.mape}%</div>
-                            <div className="metric-sub">Sai số phần trăm TB</div>
-                          </div>
-                        </div>
-                      </div>
+                  <div className="dsx-note">
+                    <b>Chia tập theo thời gian</b><br />
+                    Train đến {trainEnd}, Val đến {valEnd}, Test sau đó.
+                    {rows && <><br />Số dòng có LST đo thật: Train {rows.train}, Val {rows.val}, Test {rows.test}{totalRows ? ` (${pct(rows.train)}% / ${pct(rows.val)}% / ${pct(rows.test)}%)` : ''}.</>}
+                    <br />Mốc chia chỉnh ở tab Nạp dữ liệu &amp; Tiền xử lý.
+                  </div>
 
-                      {/* Test Metrics */}
-                      <div style={{ background: 'var(--bg-inset)', padding: '14px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-                        <div style={{ fontSize: '12px', fontWeight: 700, color: '#10b981', marginBottom: '8px' }}>
-                          Tập Kiểm tra Độc lập (Test Set)
-                        </div>
-                        <div className="metrics-grid">
-                          <div className="metric-box">
-                            <div className="metric-name">MAE (°C)</div>
-                            <div className="metric-val">{trainingResult.test_metrics.mae}</div>
-                            <div className="metric-sub">Sai số tuyệt đối TB</div>
-                          </div>
-                          <div className="metric-box">
-                            <div className="metric-name">RMSE (°C)</div>
-                            <div className="metric-val">{trainingResult.test_metrics.rmse}</div>
-                            <div className="metric-sub">Căn bậc 2 sai số toàn phương</div>
-                          </div>
-                          <div className="metric-box">
-                            <div className="metric-name">R² Score</div>
-                            <div className="metric-val" style={{ color: '#10b981' }}>{trainingResult.test_metrics.r2}</div>
-                            <div className="metric-sub">Hệ số tương quan</div>
-                          </div>
-                          <div className="metric-box">
-                            <div className="metric-name">MAPE (%)</div>
-                            <div className="metric-val">{trainingResult.test_metrics.mape}%</div>
-                            <div className="metric-sub">Sai số phần trăm TB</div>
-                          </div>
-                        </div>
-                      </div>
+                  {!isAdmin && (
+                    <div className="dsx-note" style={{ color: '#92400e', background: '#fffbeb', borderColor: '#fde68a' }}>
+                      <Lock size={16} style={{ verticalAlign: '-2px', marginRight: 6 }} />
+                      Chỉ Quản trị viên (ADMIN) mới được chạy huấn luyện.
                     </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="glass-panel" style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                  <Cpu size={48} color="#22d3ee" style={{ margin: '0 auto 16px', opacity: 0.6 }} />
-                  <h3 style={{ fontSize: '16px', color: 'var(--text-main)', marginBottom: '8px' }}>Phòng Thí nghiệm Mô hình AI LST TP.HCM</h3>
-                  <p style={{ fontSize: '13px', maxWidth: '480px', margin: '0 auto', lineHeight: '1.6' }}>
-                    Chọn một trong 4 thuật toán: <b>ARIMA</b>, <b>Random Forest</b>, <b>XGBoost</b>, hoặc <b>GCN-LSTM</b> và bấm nút huấn luyện để kích hoạt quá trình tiền xử lý, huấn luyện trực tiếp và đo đạc 4 độ đo (MAE, RMSE, R², MAPE).
-                  </p>
-                </div>
-              )}
+                  )}
+                  <button className="dsx-btn primary" onClick={handleStartTraining} disabled={trainingLoading || !isAdmin} title={isAdmin ? 'Chạy huấn luyện và đánh giá' : 'Yêu cầu quyền ADMIN'}>
+                    {isAdmin ? <Sparkles size={18} /> : <Lock size={18} />}
+                    {trainingLoading ? 'Đang huấn luyện...' : 'Huấn luyện và đánh giá'}
+                  </button>
+                </section>
 
-              {/* Historical Runs */}
-              <div className="glass-panel">
-                <div className="card-header">
-                  <span className="card-title">
-                    <Clock size={16} color="#22d3ee" />
-                    Lịch sử Huấn luyện Đã lưu trong Cơ sở Dữ liệu
-                  </span>
-                </div>
-                <div className="card-body" style={{ padding: 0 }}>
-                  <table className="custom-table">
-                    <thead>
-                      <tr>
-                        <th>Mô hình</th>
-                        <th>Loại</th>
-                        <th>Tập đánh giá</th>
-                        <th>MAE (°C)</th>
-                        <th>RMSE (°C)</th>
-                        <th>R²</th>
-                        <th>MAPE (%)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {benchmarkMetrics.slice(0, 8).map((b, idx) => (
-                        <tr key={idx}>
-                          <td style={{ fontWeight: 600 }}>{b.ten_model}</td>
-                          <td style={{ color: 'var(--text-muted)' }}>{b.loai_model}</td>
-                          <td>
-                            <span style={{
-                              fontSize: '11px',
-                              padding: '2px 6px',
-                              borderRadius: '4px',
-                              background: b.tap_danh_gia === 'Kiem_tra' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(245, 158, 11, 0.2)',
-                              color: b.tap_danh_gia === 'Kiem_tra' ? '#10b981' : '#f59e0b'
-                            }}>
-                              {b.tap_danh_gia === 'Kiem_tra' ? 'Kiểm tra' : 'Kiểm định'}
-                            </span>
-                          </td>
-                          <td>{b.mae}</td>
-                          <td style={{ fontWeight: 700, color: 'var(--accent-sky)' }}>{b.rmse}</td>
-                          <td style={{ color: '#10b981', fontWeight: 600 }}>{b.r2}</td>
-                          <td>{b.mape}%</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                {/* ---- Kết quả ---- */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 24, minWidth: 0 }}>
+                  {tr ? (
+                    <section className="dsx-card">
+                      <h2>
+                        {tr.model} <small>Lần chạy #{tr.ma_training} · {tr.execution_seconds}s</small>
+                      </h2>
+
+                      <div className={`dsx-verdict ${verdictCls}`}>
+                        {skill === null || skill === undefined ? 'Chưa đủ dữ liệu để so với Climatology.'
+                          : skill > 0 ? <>So với Climatology (chỉ dùng trung bình khu vực theo tháng), MAE trên tập Test <b>giảm {skill}%</b>.</>
+                          : <>MAE trên tập Test <b>không tốt hơn</b> Climatology ({skill}%).</>}
+                      </div>
+                      {tr.warnings?.length > 0 && (
+                        <ul className="dsx-warns">{tr.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+                      )}
+
+                      {metricTable('Tập Test (độc lập)', 'test')}
+                      {metricTable('Tập Validation', 'val')}
+
+                      {tr.series?.length > 1 && (
+                        <div>
+                          <div className="dsx-sub" style={{ marginBottom: 8 }}><span>LST trung bình tập Test: thực tế và dự báo</span></div>
+                          <div className="dsx-legend" style={{ justifyContent: 'flex-start', gap: 18 }}>
+                            <span><i className="dsx-line" style={{ background: '#0f172a' }} /> Thực tế</span>
+                            <span><i className="dsx-line" style={{ background: '#1e40af' }} /> Dự báo</span>
+                            <span><i className="dsx-line" style={{ background: '#94a3b8' }} /> Climatology</span>
+                          </div>
+                          <PredChart series={tr.series} />
+                        </div>
+                      )}
+
+                      {(tr.scatter?.length > 0 || tr.feature_importances?.length > 0) && (
+                        <div className="dsx-two">
+                          <div>
+                            {tr.feature_importances?.length > 0 && (
+                              <>
+                                <div className="dsx-sub" style={{ marginBottom: 10 }}><span>Đặc trưng quan trọng nhất</span></div>
+                                <ImportanceBars items={tr.feature_importances} />
+                              </>
+                            )}
+                          </div>
+                          <ScatterPlot points={tr.scatter} />
+                        </div>
+                      )}
+
+                      {tr.per_area?.length > 0 && (
+                        <div>
+                          <div className="dsx-sub" style={{ marginBottom: 8 }}><span>Khu vực sai số lớn nhất (MAE trên Test)</span></div>
+                          <div className="dsx-table-wrap" style={{ maxHeight: 220 }}>
+                            <table className="dsx-table">
+                              <thead><tr><th>Khu vực</th><th>MAE °C</th><th>Số mẫu</th></tr></thead>
+                              <tbody>{tr.per_area.map(a => <tr key={a.ma_khu_vuc}><td>{a.ma_khu_vuc}</td><td className="dsx-mono">{a.mae}</td><td className="dsx-mono">{a.n}</td></tr>)}</tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="dsx-note">
+                        <b>Tiền xử lý đã áp dụng</b>
+                        <div className="dsx-kv" style={{ marginTop: 8 }}>
+                          <div><span>Giá trị thiếu</span><b>{tr.preprocessing?.missing_note}</b></div>
+                          <div><span>Khoảng hợp lệ (tính trên Train)</span><b>{tr.preprocessing?.bounds?.[0]} đến {tr.preprocessing?.bounds?.[1]} °C</b></div>
+                          <div><span>Ngoại lai Train / Val / Test</span><b>{tr.preprocessing?.outliers_by_split?.train} / {tr.preprocessing?.outliers_by_split?.val} / {tr.preprocessing?.outliers_by_split?.test}</b></div>
+                          <div><span>Chuẩn hóa</span><b>{tr.preprocessing?.scaler?.method === 'min_max' ? `Min-Max (Train ${tr.preprocessing.scaler.min}–${tr.preprocessing.scaler.max} °C)` : tr.preprocessing?.scaler?.method === 'z_score' ? `Z-score (mean ${tr.preprocessing.scaler.mean}, std ${tr.preprocessing.scaler.std})` : 'Không'}</b></div>
+                        </div>
+                        {tr.details && <div style={{ marginTop: 8 }}>{tr.details}</div>}
+                      </div>
+                    </section>
+                  ) : (
+                    <section className="dsx-card">
+                      <h2>Chưa có kết quả</h2>
+                      <p className="dsx-text">
+                        Bấm <b>Huấn luyện và đánh giá</b> để chạy một trong bốn mô hình: ARIMA, Random Forest, XGBoost hoặc GCN-LSTM.
+                        Kết quả luôn đi kèm hai mô hình cơ sở (Climatology và Persistence) để thấy mô hình AI đóng góp thêm bao nhiêu.
+                      </p>
+                    </section>
+                  )}
+
+                  <section className="dsx-card">
+                    <h2>Lịch sử huấn luyện <small>trung bình theo mô hình</small></h2>
+                    <div className="dsx-table-wrap" style={{ maxHeight: 320 }}>
+                      <table className="dsx-table">
+                        <thead><tr><th>Mô hình</th><th>Tập</th><th>MAE</th><th>RMSE</th><th>R²</th><th>MAPE</th></tr></thead>
+                        <tbody>
+                          {benchmarkMetrics.slice(0, 12).map((b, idx) => (
+                            <tr key={idx}>
+                              <td>{b.ten_model}</td>
+                              <td><span className="dsx-tag">{b.tap_danh_gia === 'Kiem_tra' ? 'Kiểm tra' : 'Kiểm định'}</span></td>
+                              <td className="dsx-mono">{b.mae}</td>
+                              <td className="dsx-mono">{b.rmse}</td>
+                              <td className="dsx-mono">{b.r2}</td>
+                              <td className="dsx-mono">{b.mape}%</td>
+                            </tr>
+                          ))}
+                          {benchmarkMetrics.length === 0 && <tr><td colSpan={6} style={{ color: '#475569' }}>Chưa có lần huấn luyện nào.</td></tr>}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
                 </div>
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
 
         {/* ================= TAB 3: BENCHMARK COMPARISON ================= */}
         {activeTab === 'comparison' && (
@@ -3939,7 +3886,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                   <BarChart3 size={16} color="#22d3ee" />
                   Bảng So sánh Toàn diện 4 Mô hình AI (Benchmark Comparison)
                 </span>
-                <span style={{ fontSize: '11.5px', color: isAdmin ? '#34d399' : '#f59e0b', display: 'flex', alignItems: 'center', gap: '5px', background: 'rgba(255, 255, 255, 0.05)', padding: '3px 10px', borderRadius: '20px' }}>
+                <span style={{ fontSize: '13.5px', color: isAdmin ? '#34d399' : '#f59e0b', display: 'flex', alignItems: 'center', gap: '5px', background: 'rgba(255, 255, 255, 0.05)', padding: '3px 10px', borderRadius: '20px' }}>
                   {isAdmin ? <ShieldCheck size={14} /> : <Lock size={14} />}
                   {isAdmin ? 'Quyền ADMIN: Đầy đủ quyền điều chỉnh & tái huấn luyện' : 'Chế độ Khảo sát / Đánh giá (Chỉ xem)'}
                 </span>
@@ -3974,7 +3921,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                           </td>
                           <td style={{ fontFamily: 'JetBrains Mono', color: '#10b981', fontWeight: 700 }}>{row.r2}</td>
                           <td style={{ fontFamily: 'JetBrains Mono' }}>{row.mape}%</td>
-                          <td style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                          <td style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
                             {row.ten_model === 'GCN-LSTM'
                               ? 'Nắm bắt tương quan không gian đồ thị và phụ thuộc thời gian sâu, sai số thấp nhất.'
                               : row.ten_model === 'XGBoost'
@@ -3994,33 +3941,33 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
             {/* Scientific Analysis Cards */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px' }}>
               <div className="glass-panel" style={{ padding: '16px' }}>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: '#0891b2' }}>ARIMA</div>
-                <div style={{ fontSize: '11px', color: 'var(--text-dim)', margin: '4px 0 10px' }}>Thống kê cổ điển</div>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: '1.5' }}>
+                <div style={{ fontSize: '15px', fontWeight: 700, color: '#0891b2' }}>ARIMA</div>
+                <div style={{ fontSize: '13px', color: 'var(--text-dim)', margin: '4px 0 10px' }}>Thống kê cổ điển</div>
+                <p style={{ fontSize: '14px', color: 'var(--text-muted)', lineHeight: '1.5' }}>
                   Phù hợp cho chuỗi đơn biến tại 1 trạm. Nhược điểm: không tận dụng được tương quan không gian giữa các quận lân cận và biến phụ trợ (NDVI, mưa).
                 </p>
               </div>
 
               <div className="glass-panel" style={{ padding: '16px' }}>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: '#f59e0b' }}>Random Forest</div>
-                <div style={{ fontSize: '11px', color: 'var(--text-dim)', margin: '4px 0 10px' }}>Học máy Ensemble</div>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: '1.5' }}>
+                <div style={{ fontSize: '15px', fontWeight: 700, color: '#f59e0b' }}>Random Forest</div>
+                <div style={{ fontSize: '13px', color: 'var(--text-dim)', margin: '4px 0 10px' }}>Học máy Ensemble</div>
+                <p style={{ fontSize: '14px', color: 'var(--text-muted)', lineHeight: '1.5' }}>
                   Hiệu quả cao trong việc xử lý mối quan hệ phi tuyến tính giữa LST và thảm thực vật (NDVI), không bị ảnh hưởng bởi phân phối chuẩn.
                 </p>
               </div>
 
               <div className="glass-panel" style={{ padding: '16px' }}>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: '#ec4899' }}>XGBoost</div>
-                <div style={{ fontSize: '11px', color: 'var(--text-dim)', margin: '4px 0 10px' }}>Gradient Boosting</div>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: '1.5' }}>
+                <div style={{ fontSize: '15px', fontWeight: 700, color: '#ec4899' }}>XGBoost</div>
+                <div style={{ fontSize: '13px', color: 'var(--text-dim)', margin: '4px 0 10px' }}>Gradient Boosting</div>
+                <p style={{ fontSize: '14px', color: 'var(--text-muted)', lineHeight: '1.5' }}>
                   Tối ưu hóa hàm mất mát và chính quy hóa L1/L2 giúp mô hình đạt R² trên 0.91, tốc độ tính toán xuất sắc trên tập dữ liệu bảng.
                 </p>
               </div>
 
               <div className="glass-panel" style={{ padding: '16px', border: '1px solid var(--accent-sky)' }}>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--accent-sky)' }}>GCN-LSTM 🏆</div>
-                <div style={{ fontSize: '11px', color: 'var(--text-dim)', margin: '4px 0 10px' }}>Học sâu Không gian - Thời gian</div>
-                <p style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: '1.5' }}>
+                <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--accent-sky)' }}>GCN-LSTM 🏆</div>
+                <div style={{ fontSize: '13px', color: 'var(--text-dim)', margin: '4px 0 10px' }}>Học sâu Không gian - Thời gian</div>
+                <p style={{ fontSize: '14px', color: 'var(--text-muted)', lineHeight: '1.5' }}>
                   Sử dụng Ma trận kề không gian (Spatial Adjacency) đồ thị các quận TP.HCM kết hợp mạng nhớ LSTM. Đạt RMSE thấp nhất (0.69°C) và R² = 0.95.
                 </p>
               </div>
@@ -4030,532 +3977,245 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
         {/* ================= TAB 4: NẠP DỮ LIỆU & TIỀN XỬ LÝ (UPGRADED PREPROCESSING STUDIO) ================= */}
         {activeTab === 'datasets' && (
-          <div style={{ flex: 1, padding: '20px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-            
-            {/* 1. Workflow Stepper (Quy trình 7 bước chuẩn khoa học) */}
-            <div className="workflow-stepper">
-              <span className="workflow-step completed">
-                <Check size={13} />
-                1. Nạp dữ liệu
-              </span>
-              <span className="workflow-step active">
-                <Sparkles size={13} />
-                2. Tiền xử lý (Active)
-              </span>
-              <span className="workflow-step">
-                <Cpu size={13} />
-                3. Huấn luyện (4 lần)
-              </span>
-              <span className="workflow-step">
-                <BarChart3 size={13} />
-                4. Đánh giá
-              </span>
-              <span className="workflow-step">
-                <Check size={13} />
-                5. Chọn mô hình
-              </span>
-              <span className="workflow-step">
-                <Flame size={13} />
-                6. Dự báo
-              </span>
-              <span className="workflow-step">
-                <MapIcon size={13} />
-                7. Xuất bản WebGIS
-              </span>
-            </div>
+          <div className="dsx">
+            <div className="dsx-wrap">
 
-            {/* 2. RBAC Access Banner */}
-            {isAdmin ? (
-              <div className="role-banner admin">
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <ShieldCheck size={20} color="#059669" />
-                  <div>
-                    <span style={{ fontWeight: 700 }}>Quyền Quản trị viên (ADMIN):</span> Bạn có toàn quyền nạp bộ dữ liệu GEE mới, cấu hình phòng thử tiền xử lý, lưu cấu hình vào CSDL và kích hoạt huấn luyện mô hình AI.
-                  </div>
+              {/* Tiêu đề + vai trò */}
+              <div className="dsx-head">
+                <div>
+                  <h1>Nạp dữ liệu &amp; Tiền xử lý</h1>
+                  <p>Dữ liệu LST, NDVI, TVDI của 167 phường xã TP.HCM (Landsat 8/9 và MODIS, chu kỳ 16 ngày).</p>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ fontSize: '11px', background: '#059669', color: '#ffffff', padding: '4px 10px', borderRadius: '20px', fontWeight: 700, boxShadow: '0 1px 3px rgba(5, 150, 105, 0.3)' }}>
-                    👑 FULL ACCESS
-                  </span>
-                </div>
-              </div>
-            ) : (
-              <div className="role-banner readonly">
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <Lock size={20} color="#d97706" style={{ flexShrink: 0 }} />
-                  <div>
-                    <span style={{ fontWeight: 700 }}>Chế độ Chỉ xem (Read-only):</span> Bạn đang đăng nhập với vai trò <u>{currentUser ? (currentUser.vai_tro === 'CHUYEN_GIA' ? 'Chuyên gia' : 'Người xem') : 'Khách vãng lai'}</u>. Chỉ tài khoản Quản trị viên (ADMIN) mới được quyền nạp file CSV, lưu cấu hình tiền xử lý và huấn luyện mô hình.
-                  </div>
-                </div>
-                <button className="role-banner-btn" onClick={() => { setAuthMode('login'); setAuthOpen(true); }}>
-                  <LogIn size={13} />
-                  Đăng nhập ADMIN
-                </button>
-              </div>
-            )}
-
-            {/* Alert Message */}
-            {prepAlert && (
-              <div style={{
-                padding: '10px 16px',
-                borderRadius: '8px',
-                fontSize: '12.5px',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                background: prepAlert.type === 'success' ? '#ecfdf5' : '#fef2f2',
-                border: `1.5px solid ${prepAlert.type === 'success' ? '#6ee7b7' : '#fca5a5'}`,
-                color: prepAlert.type === 'success' ? '#065f46' : '#991b1b',
-                fontWeight: 600
-              }}>
-                <span>{prepAlert.msg}</span>
-                <button
-                  onClick={() => setPrepAlert(null)}
-                  style={{ background: 'transparent', border: 0, color: 'inherit', cursor: 'pointer', fontSize: '14px', fontWeight: 700 }}
-                >
-                  ✕
-                </button>
-              </div>
-            )}
-
-            {/* 3. Top Row: Nạp dữ liệu (Cột 1) & Phòng thử tiền xử lý (Cột 2) */}
-            <div style={{ display: 'grid', gridTemplateColumns: '40% 60%', gap: '18px' }}>
-              
-              {/* Phân vùng 1: Nạp bộ dữ liệu CSV/GeoTIFF từ GEE */}
-              <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column' }}>
-                <div className="card-header">
-                  <span className="card-title">
-                    <UploadCloud size={16} color="#0284c7" />
-                    1. Nạp bộ dữ liệu CSV từ GEE & Nghiên cứu
-                  </span>
-                </div>
-                <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                  
-                  {/* Research Dataset Feature Card */}
-                  <div style={{
-                    background: 'linear-gradient(135deg, #f0f9ff, #e0f2fe)',
-                    border: '1px solid #bae6fd',
-                    borderRadius: '10px',
-                    padding: '12px 14px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '10px'
-                  }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: '12.5px', fontWeight: 700, color: '#0369a1', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <Sparkles size={14} color="#0284c7" />
-                        Tệp CSV Nghiên cứu Chuẩn GEE (2021–2025)
-                      </span>
-                      <span style={{ fontSize: '10.5px', background: '#ffffff', color: '#0284c7', border: '1px solid #7dd3fc', padding: '2px 8px', borderRadius: '12px', fontWeight: 700 }}>
-                        1,150 dòng · 10 trạm TP.HCM
-                      </span>
-                    </div>
-
-                    <p style={{ fontSize: '11.5px', color: '#334155', lineHeight: '1.5', margin: 0 }}>
-                      Bộ dữ liệu chuẩn hóa viễn thám Landsat 8/9 & MODIS chu kỳ 16 ngày (2021–2025) bao phủ 10 trạm đại diện (Q1, Tân Bình, Thủ Đức, Bình Tân, Q7, Bình Chánh, Củ Chi, Hóc Môn, Bình Thạnh, Cần Giờ) với đầy đủ biến giải thích sinh khí hậu và các hiện tượng mây/nhiễu thực tế.
-                    </p>
-
-                    {/* Schema Tags */}
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
-                      {[
-                        { col: 'ngay', tip: 'Chu kỳ 16 ngày (2021–2025)' },
-                        { col: 'kinh_do', tip: 'Kinh độ WGS84' },
-                        { col: 'vi_do', tip: 'Vĩ độ WGS84' },
-                        { col: 'lst', tip: 'Nhiệt độ bề mặt (°C)' },
-                        { col: 'ndvi', tip: 'Chỉ số thực vật [-1, 1]' },
-                        { col: 'tvdi', tip: 'Chỉ số khô hạn [0, 1]' },
-                        { col: 'luong_mua', tip: 'Lượng mưa (mm)' },
-                        { col: 'do_am_dat', tip: 'Độ ẩm đất (%)' },
-                        { col: 'lop_phu_be_mat', tip: 'Loại phủ bề mặt LULC' },
-                        { col: 'ma_khu_vuc', tip: 'Mã trạm quan trắc' }
-                      ].map(item => (
-                        <span
-                          key={item.col}
-                          title={item.tip}
-                          style={{
-                            fontFamily: 'JetBrains Mono',
-                            fontSize: '10px',
-                            padding: '3px 7px',
-                            borderRadius: '4px',
-                            background: '#ffffff',
-                            border: '1px solid #7dd3fc',
-                            color: '#0284c7',
-                            fontWeight: 600,
-                            boxShadow: '0 1px 2px rgba(2, 132, 199, 0.08)'
-                          }}
-                        >
-                          {item.col}
-                        </span>
-                      ))}
-                    </div>
-
-                    {/* Action Buttons */}
-                    <div style={{ display: 'flex', gap: '8px', marginTop: '2px', flexWrap: 'wrap' }}>
-                      <a
-                        href="/dataset_lst_hcm_landsat_modis_2021_2025_nghiencuu.csv"
-                        download="dataset_lst_hcm_landsat_modis_2021_2025_nghiencuu.csv"
-                        className="btn-primary"
-                        style={{
-                          padding: '6px 14px',
-                          fontSize: '11.5px',
-                          textDecoration: 'none',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          fontWeight: 700,
-                          background: 'linear-gradient(135deg, #0284c7, #0369a1)',
-                          color: '#ffffff',
-                          borderRadius: '8px',
-                          boxShadow: '0 2px 4px rgba(2, 132, 199, 0.2)'
-                        }}
-                      >
-                        <Download size={13} />
-                        Tải CSV Nghiên cứu (86 KB)
-                      </a>
-
-                      <button
-                        type="button"
-                        onClick={handleQuickLoadResearch}
-                        disabled={quickLoadingResearch || !isAdmin}
-                        style={{
-                          padding: '6px 14px',
-                          fontSize: '11.5px',
-                          background: isAdmin ? '#ecfdf5' : '#f1f5f9',
-                          border: `1.5px solid ${isAdmin ? '#10b981' : '#cbd5e1'}`,
-                          color: isAdmin ? '#047857' : '#94a3b8',
-                          borderRadius: '8px',
-                          cursor: isAdmin ? 'pointer' : 'not-allowed',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          fontWeight: 700
-                        }}
-                        title={isAdmin ? 'Tự động nạp bộ dữ liệu nghiên cứu này vào CSDL PostgreSQL' : 'Yêu cầu quyền ADMIN'}
-                      >
-                        <Zap size={13} />
-                        {quickLoadingResearch ? 'Đang nạp...' : '⚡ Nạp nhanh vào CSDL'}
+                <div className="dsx-role">
+                  {isAdmin ? (
+                    <span className="dsx-pill ok">Quản trị viên: toàn quyền</span>
+                  ) : (
+                    <>
+                      <span className="dsx-pill ro">Chỉ xem ({currentUser ? (currentUser.vai_tro === 'CHUYEN_GIA' ? 'Chuyên gia' : 'Người xem') : 'Khách'})</span>
+                      <button className="dsx-btn" onClick={() => { setAuthMode('login'); setAuthOpen(true); }}>
+                        <LogIn size={18} /> Đăng nhập ADMIN
                       </button>
-                    </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {prepAlert && (
+                <div className={`dsx-alert ${prepAlert.type === 'success' ? 'success' : 'error'}`} role="status">
+                  <span>{prepAlert.msg}</span>
+                  <button onClick={() => setPrepAlert(null)} aria-label="Đóng thông báo">✕</button>
+                </div>
+              )}
+
+              <div className="dsx-grid">
+                {/* ===== 1. Nạp dữ liệu ===== */}
+                <section className="dsx-card">
+                  <h2>1. Nạp dữ liệu <small>167 phường xã</small></h2>
+
+                  <p className="dsx-text">
+                    Tệp mẫu nghiên cứu gồm <b>1.150 dòng</b>, 10 trạm đại diện, các cột:
+                    {' '}<span className="dsx-mono">ngay, kinh_do, vi_do, lst, ndvi, tvdi, luong_mua, do_am_dat, lop_phu_be_mat, ma_khu_vuc</span>.
+                  </p>
+
+                  <div className="dsx-row">
+                    <a className="dsx-btn primary" href="/dataset_lst_hcm_landsat_modis_2021_2025_nghiencuu.csv" download="dataset_lst_hcm_landsat_modis_2021_2025_nghiencuu.csv">
+                      <Download size={18} /> Tải CSV (86 KB)
+                    </a>
+                    <button
+                      type="button"
+                      className="dsx-btn"
+                      onClick={handleQuickLoadResearch}
+                      disabled={quickLoadingResearch || !isAdmin}
+                      title={isAdmin ? 'Nạp nhanh bộ dữ liệu nghiên cứu vào CSDL' : 'Yêu cầu quyền ADMIN'}
+                    >
+                      <Zap size={18} /> {quickLoadingResearch ? 'Đang nạp...' : 'Nạp nhanh vào CSDL'}
+                    </button>
                   </div>
 
-                  {/* Upload Box for Custom Files */}
                   <div
-                    className={`upload-dropzone ${!isAdmin ? 'disabled' : ''}`}
+                    className={`dsx-drop ${!isAdmin ? 'disabled' : ''}`}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => {
-                      if (!isAdmin) {
-                        setPrepAlert({ type: 'error', msg: '🔒 Yêu cầu quyền ADMIN: Chỉ Quản trị viên mới được nạp tệp dữ liệu vào hệ thống.' });
-                      } else {
-                        document.getElementById('hidden-csv-input')?.click();
-                      }
+                      if (!isAdmin) setPrepAlert({ type: 'error', msg: 'Yêu cầu quyền ADMIN: chỉ Quản trị viên mới được nạp tệp dữ liệu.' });
+                      else document.getElementById('hidden-csv-input')?.click();
                     }}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
                   >
                     <input
                       id="hidden-csv-input"
                       type="file"
                       accept=".csv"
                       style={{ display: 'none' }}
+                      onClick={(e) => e.stopPropagation()}
                       onChange={(e) => { handleUploadCsv(e.target.files?.[0]); e.target.value = ''; }}
                     />
-                    <UploadCloud size={28} color="#06b6d4" style={{ margin: '0 auto 6px', opacity: 0.8 }} />
-                    <div style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-main)' }}>
-                      {uploadingDataset ? 'Đang tải dữ liệu GEE lên CSDL...' : 'Hoặc chọn tệp CSV của riêng bạn (2021–2025)'}
-                    </div>
-                    <div style={{ fontSize: '11px', color: 'var(--text-dim)', marginTop: '2px' }}>
-                      Định dạng chuẩn: ngay, kinh_do, vi_do, lst (tối đa 50MB)
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'center', gap: '10px', marginTop: '10px' }}>
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        style={{ padding: '6px 14px', fontSize: '11.5px', background: 'linear-gradient(135deg, #0284c7, #0369a1)', color: '#ffffff', borderRadius: '8px', fontWeight: 700, border: 'none', boxShadow: '0 2px 4px rgba(2, 132, 199, 0.2)' }}
-                        disabled={uploadingDataset || !isAdmin}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (!isAdmin) {
-                            setPrepAlert({ type: 'error', msg: '🔒 Chỉ Quản trị viên (ADMIN) mới được nạp tệp dữ liệu.' });
-                          } else {
-                            document.getElementById('hidden-csv-input')?.click();
-                          }
-                        }}
-                      >
-                        <FileSpreadsheet size={13} />
-                        Chọn tệp CSV
-                      </button>
-
+                    <UploadCloud size={30} color="#1e40af" style={{ margin: '0 auto 8px' }} />
+                    <strong>{uploadingDataset ? 'Đang tải dữ liệu lên CSDL...' : 'Chọn tệp CSV của bạn'}</strong>
+                    <span>Cột bắt buộc: ngay, kinh_do, vi_do, lst (tối đa 50MB)</span>
+                    <div className="dsx-row" style={{ justifyContent: 'center', marginTop: 14 }}>
                       <a
+                        className="dsx-btn"
                         href={`${API_BASE}/datasets/csv-template`}
                         onClick={(e) => e.stopPropagation()}
-                        style={{ padding: '6px 14px', fontSize: '11.5px', background: '#ffffff', border: '1.5px solid #0284c7', color: '#0284c7', borderRadius: '8px', display: 'flex', alignItems: 'center', gap: '5px', fontWeight: 700, textDecoration: 'none', boxShadow: '0 1px 2px rgba(2, 132, 199, 0.08)' }}
                       >
-                        <FileText size={13} />
-                        Tải mẫu CSV gốc
+                        <FileText size={18} /> Tải mẫu CSV
                       </a>
                     </div>
                   </div>
 
                   {csvReport && (
-                    <div style={{ fontSize: '11.5px', lineHeight: 1.5, color: '#1e293b', border: '1.5px solid #cbd5e1', borderRadius: '8px', padding: '10px 12px', background: '#f8fafc' }}>
-                      <b style={{ color: '#0f172a' }}>Báo cáo kiểm tra cấu trúc CSV</b><br />
-                      {csvReport.dong_hop_le}/{csvReport.tong_dong} dòng hợp lệ · {csvReport.so_diem} điểm quan sát · {csvReport.ngay_dau} → {csvReport.ngay_cuoi}<br />
-                      Nhiệt độ LST: Trung bình {csvReport.lst_tb} °C · Min {csvReport.lst_min} °C · Max {csvReport.lst_max} °C<br />
-                      {csvReport.cot_tuy_chon_thieu?.length > 0 && <span>Thiếu cột tùy chọn: {csvReport.cot_tuy_chon_thieu.join(', ')}<br /></span>}
+                    <div className="dsx-report">
+                      <b>Báo cáo kiểm tra CSV:</b> {csvReport.dong_hop_le}/{csvReport.tong_dong} dòng hợp lệ, {csvReport.so_diem} điểm, {csvReport.ngay_dau} đến {csvReport.ngay_cuoi}.<br />
+                      LST trung bình {csvReport.lst_tb} °C, thấp nhất {csvReport.lst_min} °C, cao nhất {csvReport.lst_max} °C.
+                      {csvReport.cot_tuy_chon_thieu?.length > 0 && <><br />Thiếu cột tùy chọn: {csvReport.cot_tuy_chon_thieu.join(', ')}</>}
                       {csvReport.dong_bi_loai > 0 && (
-                        <span style={{ color: '#d97706', fontWeight: 600 }}>
-                          Đã loại {csvReport.dong_bi_loai} dòng không hợp lệ: {Object.entries(csvReport.ly_do_bi_loai || {}).map(([k, v]) => `${k} (${v})`).join('; ')}
-                        </span>
+                        <><br /><span style={{ color: '#b45309', fontWeight: 600 }}>
+                          Đã loại {csvReport.dong_bi_loai} dòng: {Object.entries(csvReport.ly_do_bi_loai || {}).map(([k, v]) => `${k} (${v})`).join('; ')}
+                        </span></>
                       )}
                     </div>
                   )}
 
-                  {/* Dataset Table */}
-                  <div style={{ marginTop: '2px' }}>
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-main)', marginBottom: '6px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span>Bộ dữ liệu trong CSDL (DATASET)</span>
-                      <button
-                        style={{ background: 'transparent', border: 0, color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}
-                        onClick={loadDatasets}
-                      >
-                        <RefreshCw size={11} /> Làm mới
-                      </button>
+                  <div>
+                    <div className="dsx-sub">
+                      <span>Bộ dữ liệu trong CSDL</span>
+                      <button className="dsx-link" onClick={loadDatasets}><RefreshCw size={16} /> Làm mới</button>
                     </div>
-                    <div style={{ maxHeight: '160px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
-                      <table className="custom-table" style={{ fontSize: '11px' }}>
-                        <thead>
-                          <tr>
-                            <th>ID</th>
-                            <th>Tên</th>
-                            <th>Nguồn</th>
-                            <th>Số dòng</th>
-                            <th>LST TB</th>
-                          </tr>
-                        </thead>
+                    <div className="dsx-table-wrap">
+                      <table className="dsx-table">
+                        <thead><tr><th>ID</th><th>Tên</th><th>Nguồn</th><th>Số dòng</th><th>LST TB</th></tr></thead>
                         <tbody>
-                          {datasetsList.length > 0 ? (
-                            datasetsList.map((ds) => (
-                              <tr key={ds.ma_dataset}>
-                                <td style={{ fontFamily: 'JetBrains Mono', fontWeight: 700 }}>#{ds.ma_dataset}</td>
-                                <td style={{ fontWeight: 600, maxWidth: '140px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={ds.ten_dataset}>
-                                  {ds.ten_dataset}
-                                </td>
-                                <td>{ds.nguon_du_lieu}</td>
-                                <td style={{ fontFamily: 'JetBrains Mono', color: 'var(--accent-sky)' }}>
-                                  {(ds.so_ban_ghi ?? 1150).toLocaleString()}
-                                </td>
-                                <td style={{ fontWeight: 600, color: '#f97316' }}>
-                                  {ds.lst_trung_binh ? `${ds.lst_trung_binh} °C` : '34.2 °C'}
-                                </td>
-                              </tr>
-                            ))
-                          ) : (
+                          {datasetsList.length > 0 ? datasetsList.map((ds) => (
+                            <tr key={ds.ma_dataset}>
+                              <td className="dsx-mono">#{ds.ma_dataset}</td>
+                              <td style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis' }} title={ds.ten_dataset}>{ds.ten_dataset}</td>
+                              <td>{ds.nguon_du_lieu}</td>
+                              <td className="dsx-mono">{(ds.so_ban_ghi ?? 0).toLocaleString()}</td>
+                              <td>{ds.lst_trung_binh ? `${ds.lst_trung_binh} °C` : '—'}</td>
+                            </tr>
+                          )) : (
                             <tr>
-                              <td style={{ fontFamily: 'JetBrains Mono' }}>#1</td>
-                              <td style={{ fontWeight: 600 }}>Chuỗi LST-NDVI-TVDI TP.HCM 2021-2025</td>
+                              <td className="dsx-mono">#1</td>
+                              <td>LST-NDVI-TVDI 167 phường xã TP.HCM</td>
                               <td>Landsat 8/9</td>
-                              <td style={{ fontFamily: 'JetBrains Mono', color: 'var(--accent-sky)' }}>10,080</td>
-                              <td style={{ color: '#f97316', fontWeight: 600 }}>34.06 °C</td>
+                              <td className="dsx-mono">10.080</td>
+                              <td>34,06 °C</td>
                             </tr>
                           )}
                         </tbody>
                       </table>
                     </div>
                   </div>
-                </div>
-              </div>
+                </section>
 
-              {/* Phân vùng 2: Phòng thử tiền xử lý (Preprocessing Studio) */}
-              <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column' }}>
-                <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span className="card-title">
-                    <Sliders size={16} color="#f97316" />
-                    2. Phòng thử tiền xử lý (Preprocessing Studio)
-                  </span>
-                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                    <Activity size={12} color="#38bdf8" />
-                    Mẫu thử 46 quan trắc 16 ngày
-                  </span>
-                </div>
-                <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  
-                  {/* Real-time reactive explanation */}
-                  <div style={{ fontSize: '12px', color: '#1e293b', lineHeight: '1.5', background: '#f0f9ff', padding: '9px 12px', borderRadius: '8px', border: '1px solid #bae6fd', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                    <span>Chuỗi LST Landsat 16 ngày tại <b style={{ color: '#0284c7', background: '#e0f2fe', padding: '1px 6px', borderRadius: '4px' }}>{currentPrepData.cfg.name}</b>: {currentPrepData.cfg.desc}.</span>
-                    <span>Đã phát hiện <b style={{ color: '#dc2626', background: '#fee2e2', padding: '1px 6px', borderRadius: '4px' }}>{currentPrepData.outlierCount} giá trị nhiễu</b> ({currentPrepData.outlierValues.length > 0 ? currentPrepData.outlierValues.join(', ') : 'Không có'}) và <b style={{ color: '#d97706', background: '#fef3c7', padding: '1px 6px', borderRadius: '4px' }}>{currentPrepData.missingCount} ô thiếu do mây</b>.</span>
+                {/* ===== 2. Tiền xử lý ===== */}
+                <section className="dsx-card">
+                  <h2>2. Tiền xử lý <small>Mẫu thử 46 quan trắc</small></h2>
+
+                  <div className="dsx-note">
+                    Chuỗi LST tại <b>{currentPrepData.cfg.name}</b>: {currentPrepData.cfg.desc}.{' '}
+                    Phát hiện <b className="bad">{currentPrepData.outlierCount} giá trị nhiễu</b>
+                    {currentPrepData.outlierValues.length > 0 && <> ({currentPrepData.outlierValues.join(', ')})</>}
+                    {' '}và <b className="warn">{currentPrepData.missingCount} ô thiếu do mây</b>.
                   </div>
 
-                  {/* Filter Grid (6 Controls) */}
-                  <div className="prep-filter-grid">
-                    <div className="prep-filter-field">
-                      <label>Khu vực</label>
-                      <select
-                        className="prep-select"
-                        value={prepDistrict}
-                        onChange={e => setPrepDistrict(e.target.value)}
-                      >
+                  <div className="dsx-controls">
+                    <div className="dsx-field">
+                      <label htmlFor="p-district">Khu vực</label>
+                      <select id="p-district" className="dsx-select" value={prepDistrict} onChange={e => setPrepDistrict(e.target.value)}>
                         <option value="Quận 1">Quận 1 (Trung tâm)</option>
-                        <option value="Tân Bình">Tân Bình (Sân bay TSN)</option>
+                        <option value="Tân Bình">Tân Bình (Sân bay)</option>
                         <option value="Thủ Đức">TP. Thủ Đức (Khu CNC)</option>
-                        <option value="Bình Thạnh">Bình Thạnh (Thanh Đa)</option>
+                        <option value="Bình Thạnh">Bình Thạnh</option>
                         <option value="Cần Giờ">Cần Giờ (Rừng Sác)</option>
                         <option value="Củ Chi">Củ Chi (Ven đô)</option>
                       </select>
                     </div>
-
-                    <div className="prep-filter-field">
-                      <label>Dữ liệu thiếu</label>
-                      <select
-                        className="prep-select"
-                        value={prepMissing}
-                        onChange={e => setPrepMissing(e.target.value)}
-                      >
+                    <div className="dsx-field">
+                      <label htmlFor="p-missing">Dữ liệu thiếu</label>
+                      <select id="p-missing" className="dsx-select" value={prepMissing} onChange={e => setPrepMissing(e.target.value)}>
                         <option value="Noi_suy_tuyen_tinh">Nội suy tuyến tính</option>
-                        <option value="Loai_bo">Loại bỏ (Drop missing)</option>
-                        <option value="KNN_Imputer">K-NN Imputer theo mùa</option>
+                        <option value="Loai_bo">Loại bỏ hàng thiếu</option>
+                        <option value="KNN_Imputer">K-NN theo mùa</option>
                         <option value="Spline">Nội suy Spline bậc 3</option>
                       </select>
                     </div>
-
-                    <div className="prep-filter-field">
-                      <label>Dữ liệu nhiễu</label>
-                      <select
-                        className="prep-select"
-                        value={prepOutlier}
-                        onChange={e => setPrepOutlier(e.target.value)}
-                      >
+                    <div className="dsx-field">
+                      <label htmlFor="p-outlier">Dữ liệu nhiễu</label>
+                      <select id="p-outlier" className="dsx-select" value={prepOutlier} onChange={e => setPrepOutlier(e.target.value)}>
                         <option value="Nguong_hop_ly">Ngưỡng hợp lý viễn thám</option>
-                        <option value="IQR">Khoảng tứ phân vị (IQR 1.5x)</option>
-                        <option value="Z-score">Chuẩn hóa Z-score (&gt; 3.0 std)</option>
+                        <option value="IQR">Tứ phân vị (IQR 1.5x)</option>
+                        <option value="Z-score">Z-score (&gt; 3 std)</option>
                       </select>
                     </div>
-
-                    <div className="prep-filter-field">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <label>Ngưỡng °C</label>
-                        <span style={{ fontSize: '10.5px', color: '#d97706', fontWeight: 700, fontFamily: 'JetBrains Mono' }}>
-                          {prepThreshold} °C
-                        </span>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <input
-                          type="range"
-                          min={35}
-                          max={85}
-                          step={1}
-                          value={prepThreshold}
-                          onChange={e => setPrepThreshold(Number(e.target.value))}
-                          style={{ flex: 1, accentColor: '#0284c7' }}
-                        />
-                        <input
-                          type="number"
-                          className="prep-input"
-                          style={{ width: '62px', padding: '5px 8px', textAlign: 'center', fontWeight: 700, borderColor: '#0284c7', background: '#ffffff', color: '#0f172a' }}
-                          value={prepThreshold}
-                          onChange={e => setPrepThreshold(Number(e.target.value))}
-                          min={35}
-                          max={85}
-                        />
+                    <div className="dsx-field">
+                      <label htmlFor="p-thr">Ngưỡng °C</label>
+                      <div className="dsx-range">
+                        <input id="p-thr" type="range" min={35} max={85} step={1} value={prepThreshold} onChange={e => setPrepThreshold(Number(e.target.value))} />
+                        <input type="number" aria-label="Ngưỡng nhiệt độ" className="dsx-input" value={prepThreshold} min={35} max={85} onChange={e => setPrepThreshold(Number(e.target.value))} />
                       </div>
                     </div>
-
-                    <div className="prep-filter-field">
-                      <label>Đồng bộ thời gian</label>
-                      <select
-                        className="prep-select"
-                        value={prepSyncTime}
-                        onChange={e => setPrepSyncTime(e.target.value)}
-                      >
+                    <div className="dsx-field">
+                      <label htmlFor="p-sync">Đồng bộ thời gian</label>
+                      <select id="p-sync" className="dsx-select" value={prepSyncTime} onChange={e => setPrepSyncTime(e.target.value)}>
                         <option value="Giu_nguyen">Giữ mốc quan sát thực</option>
                         <option value="Noi_suy_16_ngay">Chuẩn hóa chu kỳ 16 ngày</option>
                       </select>
                     </div>
-
-                    <div className="prep-filter-field">
-                      <label>Chuẩn hóa</label>
-                      <select
-                        className="prep-select"
-                        value={prepNorm}
-                        onChange={e => setPrepNorm(e.target.value)}
-                      >
+                    <div className="dsx-field">
+                      <label htmlFor="p-norm">Chuẩn hóa</label>
+                      <select id="p-norm" className="dsx-select" value={prepNorm} onChange={e => setPrepNorm(e.target.value)}>
                         <option value="Z-score">Z-score (Mean=0, Std=1)</option>
-                        <option value="Min-Max">Min-Max Scaling [0, 1]</option>
+                        <option value="Min-Max">Min-Max [0, 1]</option>
                         <option value="Khong">Không chuẩn hóa (°C)</option>
                       </select>
                     </div>
                   </div>
 
-                  {/* SVG Interactive Time-series Chart */}
-                  <div style={{
-                    background: '#0a0f1d',
-                    border: '1px solid var(--border-color)',
-                    borderRadius: '10px',
-                    padding: '12px 14px',
-                    position: 'relative'
-                  }}>
-                    {/* Chart Legend */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                      <span style={{ fontSize: '11px', color: '#94a3b8', fontStyle: 'italic' }}>
-                        {prepOutlier === 'IQR' ? `Khoảng hợp lệ IQR: [${currentPrepData.lowerBound} °C, ${currentPrepData.upperBound} °C]` : (prepOutlier === 'Z-score' ? `Khoảng 3-Sigma: [${currentPrepData.lowerBound} °C, ${currentPrepData.upperBound} °C]` : `Ngưỡng cắt trên: ${currentPrepData.upperBound} °C`)}
+                  {/* Biểu đồ nền sáng */}
+                  <div className="dsx-chart">
+                    <div className="dsx-legend">
+                      <span>
+                        {prepOutlier === 'IQR' ? `Khoảng hợp lệ IQR: ${currentPrepData.lowerBound} đến ${currentPrepData.upperBound} °C`
+                          : prepOutlier === 'Z-score' ? `Khoảng 3-Sigma: ${currentPrepData.lowerBound} đến ${currentPrepData.upperBound} °C`
+                          : `Ngưỡng cắt trên: ${currentPrepData.upperBound} °C`}
                       </span>
-                      <div style={{ display: 'flex', gap: '14px', fontSize: '11px' }}>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#38bdf8' }}>
-                          <span style={{ width: '16px', height: '2px', background: '#38bdf8', display: 'inline-block' }} />
-                          Sau xử lý ({prepMissing === 'Loai_bo' ? 'Bỏ khuyết' : 'Nội suy'})
-                        </span>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#cbd5e1' }}>
-                          <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#94a3b8', display: 'inline-block' }} />
-                          Dữ liệu gốc
-                        </span>
-                        <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#f87171' }}>
-                          <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#ef4444', display: 'inline-block', boxShadow: '0 0 6px #ef4444' }} />
-                          Nhiễu đã lọc
-                        </span>
-                      </div>
+                      <span><i className="dsx-line" style={{ background: '#1e40af' }} /> Sau xử lý</span>
+                      <span><i className="dsx-dot" style={{ background: '#94a3b8' }} /> Dữ liệu gốc</span>
+                      <span><i className="dsx-dot" style={{ background: '#dc2626' }} /> Nhiễu đã lọc</span>
+                      <span><i className="dsx-dot" style={{ background: '#fff', border: '2px solid #d97706' }} /> Thiếu (mây)</span>
                     </div>
-
-                    {/* SVG Graphic */}
-                    <svg viewBox="0 0 640 210" style={{ width: '100%', height: '170px', overflow: 'visible' }}>
-                      {/* Grid Lines and Y-Axis Ticks */}
+                    <svg viewBox="0 0 640 210" style={{ width: '100%', height: 240, overflow: 'visible' }} role="img" aria-label="Chuỗi LST trước và sau tiền xử lý">
                       {[-15, 0, 20, 40, 60, 80, 100, 120, 140, 160].map((yVal) => {
                         const yPos = 20 + ((160 - yVal) / 180) * 160;
                         return (
                           <g key={yVal}>
-                            <line x1={42} y1={yPos} x2={625} y2={yPos} stroke="rgba(255, 255, 255, 0.07)" strokeDasharray="2,3" />
-                            <text x={36} y={yPos + 3.5} fill="#64748b" fontSize={9.5} textAnchor="end" fontFamily="JetBrains Mono">
-                              {yVal}
-                            </text>
+                            <line x1={42} y1={yPos} x2={625} y2={yPos} stroke="#e2e8f0" />
+                            <text x={36} y={yPos + 4} fill="#475569" fontSize={12.5} textAnchor="end">{yVal}</text>
                           </g>
                         );
                       })}
-
-                      {/* Upper Threshold Line */}
                       {(() => {
                         const threshVal = Math.min(155, Math.max(-10, currentPrepData.upperBound));
                         const threshY = 20 + ((160 - threshVal) / 180) * 160;
                         return (
                           <g>
-                            <line x1={42} y1={threshY} x2={625} y2={threshY} stroke="#f97316" strokeDasharray="4,4" strokeWidth={1.2} />
-                            <text x={620} y={threshY - 4} fill="#f97316" fontSize={9} textAnchor="end" fontWeight={600}>
-                              Ngưỡng {currentPrepData.upperBound} °C
-                            </text>
+                            <line x1={42} y1={threshY} x2={625} y2={threshY} stroke="#d97706" strokeDasharray="5,4" strokeWidth={1.5} />
+                            <text x={620} y={threshY - 5} fill="#b45309" fontSize={12.5} textAnchor="end" fontWeight={600}>Ngưỡng {currentPrepData.upperBound} °C</text>
                           </g>
                         );
                       })()}
-
-                      {/* Lower Threshold Line (if IQR or Z-score) */}
                       {prepOutlier !== 'Nguong_hop_ly' && (() => {
                         const lowVal = Math.min(150, Math.max(-15, currentPrepData.lowerBound));
                         const lowY = 20 + ((160 - lowVal) / 180) * 160;
                         return (
                           <g>
-                            <line x1={42} y1={lowY} x2={625} y2={lowY} stroke="#38bdf8" strokeDasharray="3,3" strokeWidth={1} opacity={0.6} />
-                            <text x={620} y={lowY + 11} fill="#38bdf8" fontSize={8.5} textAnchor="end" opacity={0.8}>
-                              Cận dưới {currentPrepData.lowerBound} °C
-                            </text>
+                            <line x1={42} y1={lowY} x2={625} y2={lowY} stroke="#1e40af" strokeDasharray="3,4" strokeWidth={1} opacity={0.5} />
+                            <text x={620} y={lowY + 14} fill="#1e40af" fontSize={12.5} textAnchor="end">Cận dưới {currentPrepData.lowerBound} °C</text>
                           </g>
                         );
                       })()}
-
-                      {/* Cleaned Curve Line */}
                       {currentPrepData.points.length > 1 && (
                         <path
                           d={currentPrepData.points.map((pt, i) => {
@@ -4563,484 +4223,194 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                             const y = 20 + ((160 - pt.clean) / 180) * 160;
                             return `${i === 0 ? 'M' : 'L'} ${x} ${y}`;
                           }).join(' ')}
-                          fill="none"
-                          stroke="#0ea5e9"
-                          strokeWidth={2}
+                          fill="none" stroke="#1e40af" strokeWidth={2.5}
                         />
                       )}
-
-                      {/* Circles for Points */}
                       {currentPrepData.points.map((pt, i) => {
                         const x = 45 + (i / Math.max(1, currentPrepData.points.length - 1)) * 575;
                         const yRaw = pt.raw !== null ? (20 + ((160 - pt.raw) / 180) * 160) : null;
                         const yClean = 20 + ((160 - pt.clean) / 180) * 160;
-
                         if (pt.isOutlier && yRaw !== null) {
                           return (
-                            <g
-                              key={i}
-                              style={{ cursor: 'pointer' }}
-                              onMouseEnter={() => setPrepPointHover({ ...pt, x, y: yRaw })}
-                              onMouseLeave={() => setPrepPointHover(null)}
-                            >
-                              <circle cx={x} cy={yRaw} r={9} fill="rgba(239, 68, 68, 0.25)" />
-                              <circle cx={x} cy={yRaw} r={4.5} fill="#ef4444" stroke="#ffffff" strokeWidth={1.5} />
-                              <circle cx={x} cy={yClean} r={3} fill="#0ea5e9" />
+                            <g key={i} style={{ cursor: 'pointer' }} onMouseEnter={() => setPrepPointHover({ ...pt, x, y: yRaw })} onMouseLeave={() => setPrepPointHover(null)}>
+                              <circle cx={x} cy={yRaw} r={10} fill="rgba(220,38,38,0.15)" />
+                              <circle cx={x} cy={yRaw} r={5} fill="#dc2626" stroke="#fff" strokeWidth={1.5} />
                             </g>
                           );
                         }
-
                         if (pt.isMissing) {
                           return (
-                            <g
-                              key={i}
-                              style={{ cursor: 'pointer' }}
-                              onMouseEnter={() => setPrepPointHover({ ...pt, x, y: yClean })}
-                              onMouseLeave={() => setPrepPointHover(null)}
-                            >
-                              <circle cx={x} cy={yClean} r={4.5} fill="none" stroke="#f59e0b" strokeWidth={1.5} strokeDasharray="2,2" />
+                            <g key={i} style={{ cursor: 'pointer' }} onMouseEnter={() => setPrepPointHover({ ...pt, x, y: yClean })} onMouseLeave={() => setPrepPointHover(null)}>
+                              <circle cx={x} cy={yClean} r={5} fill="#fff" stroke="#d97706" strokeWidth={2} />
                             </g>
                           );
                         }
-
                         return (
-                          <g
-                            key={i}
-                            style={{ cursor: 'pointer' }}
-                            onMouseEnter={() => setPrepPointHover({ ...pt, x, y: yRaw })}
-                            onMouseLeave={() => setPrepPointHover(null)}
-                          >
-                            <circle cx={x} cy={yRaw} r={3} fill="#475569" />
+                          <g key={i} style={{ cursor: 'pointer' }} onMouseEnter={() => setPrepPointHover({ ...pt, x, y: yRaw })} onMouseLeave={() => setPrepPointHover(null)}>
+                            <circle cx={x} cy={yRaw} r={3.5} fill="#94a3b8" />
                           </g>
                         );
                       })}
-
-                      {/* X-Axis Ticks (Dates) */}
                       {currentPrepData.points.filter((_, idx) => idx % 5 === 0 || idx === currentPrepData.points.length - 1).map((pt, idx) => {
                         const originalIdx = currentPrepData.points.findIndex(p => p.date === pt.date);
                         const x = 45 + (originalIdx / Math.max(1, currentPrepData.points.length - 1)) * 575;
-                        return (
-                          <g key={idx}>
-                            <line x1={x} y1={183} x2={x} y2={187} stroke="#475569" />
-                            <text x={x} y={198} fill="#64748b" fontSize={9} textAnchor="middle" fontFamily="JetBrains Mono">
-                              {pt.date}
-                            </text>
-                          </g>
-                        );
+                        return <text key={idx} x={x} y={200} fill="#475569" fontSize={12.5} textAnchor="middle">{pt.date}</text>;
                       })}
                     </svg>
-
-                    {/* Hover Tooltip */}
                     {prepPointHover && (
-                      <div
-                        className="svg-chart-tooltip"
-                        style={{
-                          left: `${(prepPointHover.x / 640) * 100}%`,
-                          top: `${(prepPointHover.y / 210) * 100}%`
-                        }}
-                      >
-                        <div style={{ fontWeight: 700, color: 'var(--accent-sky)', marginBottom: '2px' }}>
-                          Ngày {prepPointHover.date} ({prepDistrict})
-                        </div>
-                        <div>LST gốc: <b>{prepPointHover.raw !== null ? `${prepPointHover.raw} °C` : 'Khuyết (Mây)'}</b></div>
-                        <div>Sau xử lý: <b style={{ color: '#34d399' }}>{prepPointHover.clean} °C</b></div>
-                        <div>Chuẩn hóa ({prepNorm}): <b style={{ color: '#38bdf8' }}>{prepPointHover.normVal}</b></div>
-                        {prepPointHover.note && (
-                          <div style={{ fontSize: '10.5px', color: '#fca5a5', marginTop: '3px' }}>
-                            {prepPointHover.note}
-                          </div>
-                        )}
+                      <div className="dsx-tip" style={{ left: `${(prepPointHover.x / 640) * 100}%`, top: `${(prepPointHover.y / 210) * 100 + 8}%` }}>
+                        <b>Ngày {prepPointHover.date} ({prepDistrict})</b><br />
+                        LST gốc: {prepPointHover.raw !== null ? `${prepPointHover.raw} °C` : 'khuyết (mây)'}<br />
+                        Sau xử lý: {prepPointHover.clean} °C<br />
+                        Chuẩn hóa ({prepNorm}): {prepPointHover.normVal}
+                        {prepPointHover.note && <><br /><span style={{ color: '#fca5a5' }}>{prepPointHover.note}</span></>}
                       </div>
                     )}
                   </div>
 
-                  <div style={{ fontSize: '11.5px', color: '#475569', fontStyle: 'italic' }}>
-                    Đỏ: giá trị bị coi là nhiễu rồi xử lý như dữ liệu thiếu. Ngưỡng {currentPrepData.upperBound} °C được xác định theo phương pháp đã chọn.
-                  </div>
-
-                  {/* 3 Dynamic KPI Cards */}
-                  <div className="prep-kpi-row">
-                    <div className="prep-kpi-card" style={{ background: '#fffbeb', border: '1px solid #fde68a', borderLeft: '4px solid #f59e0b' }}>
-                      <span className="prep-kpi-title" style={{ color: '#b45309' }}>Thiếu (mây)</span>
-                      <span className="prep-kpi-value" style={{ color: '#d97706' }}>{currentPrepData.missingCount}</span>
-                      <span className="prep-kpi-desc" style={{ color: '#78350f' }}>
-                        {prepMissing === 'Loai_bo' ? 'Đã loại bỏ khỏi chuỗi' : (prepMissing === 'KNN_Imputer' ? 'KNN chu kỳ mùa' : (prepMissing === 'Spline' ? 'Nội suy Spline bậc 3' : 'Nội suy chuỗi thời gian'))}
-                      </span>
+                  <div className="dsx-kpis">
+                    <div className="dsx-kpi">
+                      <div className="k"><i className="dsx-dot" style={{ background: '#d97706' }} /> Thiếu (mây)</div>
+                      <div className="v">{currentPrepData.missingCount}</div>
+                      <div className="d">{prepMissing === 'Loai_bo' ? 'Đã loại khỏi chuỗi' : prepMissing === 'KNN_Imputer' ? 'K-NN theo mùa' : prepMissing === 'Spline' ? 'Spline bậc 3' : 'Nội suy chuỗi thời gian'}</div>
                     </div>
-
-                    <div className="prep-kpi-card" style={{ background: '#fff1f2', border: '1px solid #fecdd3', borderLeft: '4px solid #ef4444' }}>
-                      <span className="prep-kpi-title" style={{ color: '#be123c' }}>Nhiễu bị đánh dấu</span>
-                      <span className="prep-kpi-value" style={{ color: '#e11d48' }}>{currentPrepData.outlierCount}</span>
-                      <span className="prep-kpi-desc" style={{ color: '#9f1239' }} title={currentPrepData.outlierValues.join(', ')}>
-                        {currentPrepData.outlierValues.length > 0 ? currentPrepData.outlierValues.join(', ') : 'Không có nhiễu'}
-                      </span>
+                    <div className="dsx-kpi">
+                      <div className="k"><i className="dsx-dot" style={{ background: '#dc2626' }} /> Nhiễu bị đánh dấu</div>
+                      <div className="v">{currentPrepData.outlierCount}</div>
+                      <div className="d" title={currentPrepData.outlierValues.join(', ')}>{currentPrepData.outlierValues.length > 0 ? currentPrepData.outlierValues.join(', ') + ' °C' : 'Không có nhiễu'}</div>
                     </div>
-
-                    <div className="prep-kpi-card" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderLeft: '4px solid #10b981' }}>
-                      <span className="prep-kpi-title" style={{ color: '#047857' }}>Bản ghi còn lại</span>
-                      <span className="prep-kpi-value" style={{ color: '#059669' }}>{currentPrepData.cleanCount}</span>
-                      <span className="prep-kpi-desc" style={{ color: '#065f46' }}>
-                        {prepNorm === 'Min-Max' ? 'Sạch & chuẩn hóa [0, 1]' : (prepNorm === 'Z-score' ? 'Sạch & chuẩn hóa Z-score' : 'Sạch & giữ nguyên °C')}
-                      </span>
+                    <div className="dsx-kpi">
+                      <div className="k"><i className="dsx-dot" style={{ background: '#047857' }} /> Bản ghi còn lại</div>
+                      <div className="v">{currentPrepData.cleanCount}</div>
+                      <div className="d">{prepNorm === 'Min-Max' ? 'Chuẩn hóa [0, 1]' : prepNorm === 'Z-score' ? 'Chuẩn hóa Z-score' : 'Giữ nguyên °C'}</div>
                     </div>
                   </div>
-                </div>
-              </div>
-            </div>
-
-            {/* 4. Bottom Row 1: Phân chia thời gian (Trái) & Cấu hình đã lưu (Phải) */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '18px' }}>
-              
-              {/* Phân vùng 3: Chia tập theo thứ tự thời gian & Chạy thử nghiệm */}
-              <div className="glass-panel" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                <div style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--text-main)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>Chia tập theo thời gian & Chuẩn hóa không rò rỉ dữ liệu</span>
-                  <span style={{ fontSize: '11px', color: '#10b981', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 8px', borderRadius: '12px', fontWeight: 600 }}>
-                    No Data Leakage
-                  </span>
-                </div>
-
-                <div className="split-timeline-container" style={{ margin: '4px 0' }}>
-                  <div className="split-timeline-bar">
-                    <div className="split-segment train" style={{ flex: 36 }}>
-                      Train (70%)
-                    </div>
-                    <div className="split-segment val" style={{ flex: 12 }}>
-                      Val (15%)
-                    </div>
-                    <div className="split-segment test" style={{ flex: 12 }}>
-                      Test (15%)
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: 'var(--text-dim)' }}>
-                    <span>2021 – {prepTrainEndYear} (Tập Huấn luyện)</span>
-                    <span>{Number(prepTrainEndYear) + 1} (Kiểm định)</span>
-                    <span>{Number(prepTrainEndYear) + 2} – 2025 (Kiểm tra)</span>
-                  </div>
-                </div>
-
-                <div style={{ fontSize: '12px', color: '#1e293b', lineHeight: '1.6', background: '#f8fafc', padding: '12px 14px', borderRadius: '8px', border: '1.5px solid #e2e8f0' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                    <span style={{ fontWeight: 600, color: '#334155' }}>Tham số chuẩn hóa tính trên tập Train:</span>
-                    <code style={{ background: '#e0f2fe', color: '#0284c7', padding: '2px 8px', borderRadius: '4px', border: '1px solid #bae6fd', fontWeight: 700 }}>
-                      mean {currentPrepData.trainStats.mean} · std {currentPrepData.trainStats.std} · min {currentPrepData.trainStats.min} · max {currentPrepData.trainStats.max} °C
-                    </code>
-                  </div>
-                  {/* Interactive Mini-Calculator */}
-                  <div style={{ marginTop: '10px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', borderTop: '1px dashed #cbd5e1', paddingTop: '10px' }}>
-                    <span style={{ fontSize: '12px', fontWeight: 600, color: '#334155' }}>Thử nghiệm nhiệt độ:</span>
-                    <input
-                      type="number"
-                      step={0.5}
-                      value={simTemp}
-                      onChange={e => setSimTemp(Number(e.target.value))}
-                      style={{ width: '68px', padding: '4px 8px', background: '#ffffff', border: '1.5px solid #0284c7', borderRadius: '6px', color: '#0f172a', fontSize: '12.5px', fontWeight: 700, textAlign: 'center', outline: 'none', boxShadow: '0 0 0 2px rgba(2, 132, 199, 0.15)' }}
-                    />
-                    <span style={{ fontSize: '12px', color: '#334155' }}>
-                      °C → Sau chuẩn hóa ({prepNorm}):{' '}
-                      <span style={{ background: '#dcfce7', color: '#15803d', border: '1px solid #86efac', padding: '2px 8px', borderRadius: '4px', fontWeight: 700 }}>
-                        {prepNorm === 'Min-Max'
-                          ? (Math.round(((simTemp - currentPrepData.trainStats.min) / (currentPrepData.trainStats.max - currentPrepData.trainStats.min || 1)) * 1000) / 1000)
-                          : (prepNorm === 'Z-score'
-                            ? `${Math.round(((simTemp - currentPrepData.trainStats.mean) / currentPrepData.trainStats.std) * 1000) / 1000} σ`
-                            : `${simTemp} °C`)}
-                      </span>
-                    </span>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', marginTop: '4px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ fontSize: '12px', fontWeight: 600, color: '#334155' }}>Mốc kết thúc Train:</span>
-                    <select
-                      className="prep-select"
-                      style={{ width: '90px', padding: '6px 10px', fontSize: '12px' }}
-                      value={prepTrainEndYear}
-                      onChange={e => setPrepTrainEndYear(e.target.value)}
-                    >
-                      <option value="2021">2021</option>
-                      <option value="2022">2022</option>
-                      <option value="2023">2023</option>
-                    </select>
-                  </div>
-
-                  {/* Button 1: Live Pipeline Test on live DB */}
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    style={{
-                      padding: '7px 14px',
-                      fontSize: '12px',
-                      background: '#e0f2fe',
-                      border: '1.5px solid #0284c7',
-                      color: '#0284c7',
-                      borderRadius: '8px',
-                      cursor: isAdmin ? 'pointer' : 'not-allowed',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      fontWeight: 700
-                    }}
-                    disabled={pipelineLoading || !isAdmin}
-                    onClick={handleRunPipelineTest}
-                    title={isAdmin ? 'Thử nghiệm pipeline tiền xử lý trực tiếp trên bảng du_lieu_chi_so (10,080 dòng)' : 'Yêu cầu quyền ADMIN'}
-                  >
-                    <Activity size={14} />
-                    {pipelineLoading ? 'Đang chạy pipeline...' : '🧪 Thử nghiệm CSDL thật'}
-                  </button>
-
-                  {/* Button 2: Save to DB */}
-                  <button
-                    className="btn-primary"
-                    style={{
-                      padding: '7px 14px',
-                      fontSize: '12px',
-                      opacity: isAdmin ? 1 : 0.6,
-                      cursor: isAdmin ? 'pointer' : 'not-allowed',
-                      background: isAdmin ? 'linear-gradient(135deg, #0284c7, #0369a1)' : '#94a3b8',
-                      color: '#ffffff',
-                      fontWeight: 700,
-                      borderRadius: '8px',
-                      boxShadow: '0 2px 4px rgba(2, 132, 199, 0.2)'
-                    }}
-                    disabled={prepSaving || !isAdmin}
-                    onClick={handleSaveTienXuLy}
-                    title={isAdmin ? 'Lưu cấu hình tiền xử lý vào CSDL' : 'Yêu cầu quyền Quản trị viên (ADMIN)'}
-                  >
-                    {prepSaving ? (
-                      <>Đang lưu...</>
-                    ) : (
-                      <>
-                        {isAdmin ? <Check size={14} /> : <Lock size={14} />}
-                        Lưu cấu hình
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    style={{
-                      padding: '7px 14px',
-                      fontSize: '12px',
-                      background: '#ecfdf5',
-                      border: '1.5px solid #10b981',
-                      color: '#047857',
-                      borderRadius: '8px',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      fontWeight: 700
-                    }}
-                    onClick={() => setActiveTab('training')}
-                  >
-                    Huấn luyện AI Lab ➔
-                  </button>
-                </div>
-
-                {/* Pipeline Execution Card (Live Database Feedback) */}
-                {pipelineReport && (
-                  <div style={{
-                    background: '#ecfdf5',
-                    border: '1.5px solid #6ee7b7',
-                    borderRadius: '8px',
-                    padding: '10px 14px',
-                    fontSize: '11.5px',
-                    lineHeight: '1.5',
-                    color: '#065f46'
-                  }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                      <b style={{ color: '#047857', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <CheckCircle2 size={13} color="#059669" />
-                        Kết quả Pipeline Thực nghiệm trên PostgreSQL
-                      </b>
-                      <span style={{ fontSize: '10.5px', color: '#065f46', fontWeight: 700 }}>
-                        Tổng {pipelineReport.data_split?.total_records?.toLocaleString()} dòng
-                      </span>
-                    </div>
-                    <div>
-                      Dòng thiếu: <b>{pipelineReport.missing_stats?.missing_found} ({pipelineReport.missing_stats?.missing_pct}%)</b> · Xử lý: <code style={{ color: '#0284c7', fontWeight: 600 }}>{pipelineReport.missing_stats?.strategy}</code>
-                    </div>
-                    <div>
-                      Dị thường phát hiện & khử: <b style={{ color: '#d97706' }}>{pipelineReport.outlier_stats?.outliers_detected} bản ghi</b> · Thuật toán: <code style={{ color: '#0284c7', fontWeight: 600 }}>{pipelineReport.outlier_stats?.strategy}</code>
-                    </div>
-                    <div>
-                      Phân chia: <b>Train {pipelineReport.data_split?.train_count} · Val {pipelineReport.data_split?.val_count} · Test {pipelineReport.data_split?.test_count}</b> ({pipelineReport.data_split?.split_ratio})
-                    </div>
-                    <div>
-                      Scaler Train: {pipelineReport.scaler_info?.method === 'min_max' ? `Min ${Math.round(pipelineReport.scaler_info?.min * 100) / 100} °C, Max ${Math.round(pipelineReport.scaler_info?.max * 100) / 100} °C` : `Mean ${Math.round(pipelineReport.scaler_info?.mean * 100) / 100} °C, Std ${Math.round(pipelineReport.scaler_info?.std * 100) / 100}`}
-                    </div>
-                  </div>
-                )}
+                </section>
               </div>
 
-              {/* Phân vùng 4: Cấu hình đã lưu (TIEN_XU_LY) */}
-              <div className="glass-panel" style={{ display: 'flex', flexDirection: 'column' }}>
-                <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span className="card-title">
-                    <Clock size={16} color="#0284c7" />
-                    Cấu hình đã lưu trong CSDL (TIEN_XU_LY)
-                  </span>
-                  <button
-                    style={{ background: 'transparent', border: 0, color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px', fontWeight: 600 }}
-                    onClick={loadTienXuLy}
-                    title="Tải lại danh sách"
-                  >
-                    <RefreshCw size={12} />
-                    Làm mới
-                  </button>
-                </div>
-                <div className="card-body" style={{ padding: 0, overflowX: 'auto', maxHeight: '280px' }}>
-                  <table className="custom-table" style={{ fontSize: '11px' }}>
-                    <thead>
-                      <tr>
-                        <th>ID</th>
-                        <th>THIẾU</th>
-                        <th>NHIỄU</th>
-                        <th>CHUẨN HÓA</th>
-                        <th>TRAIN ĐẾN</th>
-                        <th>VAL ĐẾN</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {tienXuLyList.length > 0 ? (
-                        tienXuLyList.map((txl) => (
+              <div className="dsx-grid even">
+                {/* ===== 3. Chia tập ===== */}
+                <section className="dsx-card">
+                  <h2>3. Chia tập theo thời gian <small>Không rò rỉ dữ liệu</small></h2>
+                  <div>
+                    <div className="dsx-split" aria-label="Tỉ lệ chia tập">
+                      <div className="tr" style={{ flex: 36 }}>Train 70%</div>
+                      <div className="va" style={{ flex: 12 }}>Val 15%</div>
+                      <div className="te" style={{ flex: 12 }}>Test 15%</div>
+                    </div>
+                    <div className="dsx-split-lbl">
+                      <span>2021 – {prepTrainEndYear} (huấn luyện)</span>
+                      <span>{Number(prepTrainEndYear) + 1} (kiểm định)</span>
+                      <span>{Number(prepTrainEndYear) + 2} – 2025 (kiểm tra)</span>
+                    </div>
+                  </div>
+
+                  <div className="dsx-note">
+                    Tham số chuẩn hóa chỉ tính trên tập Train:{' '}
+                    <span className="dsx-mono">mean {currentPrepData.trainStats.mean} · std {currentPrepData.trainStats.std} · min {currentPrepData.trainStats.min} · max {currentPrepData.trainStats.max} °C</span>
+                    <div className="dsx-row" style={{ marginTop: 12 }}>
+                      <label htmlFor="sim-temp" style={{ fontWeight: 600 }}>Thử nhiệt độ</label>
+                      <input id="sim-temp" type="number" step={0.5} className="dsx-input narrow" value={simTemp} onChange={e => setSimTemp(Number(e.target.value))} />
+                      <span>°C →{' '}
+                        <b>
+                          {prepNorm === 'Min-Max'
+                            ? (Math.round(((simTemp - currentPrepData.trainStats.min) / (currentPrepData.trainStats.max - currentPrepData.trainStats.min || 1)) * 1000) / 1000)
+                            : prepNorm === 'Z-score'
+                              ? `${Math.round(((simTemp - currentPrepData.trainStats.mean) / currentPrepData.trainStats.std) * 1000) / 1000} σ`
+                              : `${simTemp} °C`}
+                        </b>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="dsx-row">
+                    <div className="dsx-row" style={{ gap: 8 }}>
+                      <label htmlFor="train-end" style={{ fontWeight: 600 }}>Train đến năm</label>
+                      <select id="train-end" className="dsx-select" style={{ width: 100 }} value={prepTrainEndYear} onChange={e => setPrepTrainEndYear(e.target.value)}>
+                        <option value="2021">2021</option>
+                        <option value="2022">2022</option>
+                        <option value="2023">2023</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="dsx-row">
+                    <button type="button" className="dsx-btn" disabled={pipelineLoading || !isAdmin} onClick={handleRunPipelineTest} title={isAdmin ? 'Chạy thử pipeline trên CSDL' : 'Yêu cầu quyền ADMIN'}>
+                      <Activity size={18} /> {pipelineLoading ? 'Đang chạy...' : 'Thử trên CSDL thật'}
+                    </button>
+                    <button type="button" className="dsx-btn primary" disabled={prepSaving || !isAdmin} onClick={handleSaveTienXuLy} title={isAdmin ? 'Lưu cấu hình vào CSDL' : 'Yêu cầu quyền ADMIN'}>
+                      {isAdmin ? <Check size={18} /> : <Lock size={18} />} {prepSaving ? 'Đang lưu...' : 'Lưu cấu hình'}
+                    </button>
+                    <button type="button" className="dsx-btn" onClick={() => setActiveTab('training')}>Sang Huấn luyện AI →</button>
+                  </div>
+
+                  {pipelineReport && (
+                    <div className="dsx-report">
+                      <b>Kết quả pipeline trên CSDL</b> ({pipelineReport.data_split?.total_records?.toLocaleString()} dòng)<br />
+                      Thiếu: {pipelineReport.missing_stats?.missing_found} ({pipelineReport.missing_stats?.missing_pct}%), xử lý bằng {pipelineReport.missing_stats?.strategy}<br />
+                      Dị thường: {pipelineReport.outlier_stats?.outliers_detected} bản ghi, thuật toán {pipelineReport.outlier_stats?.strategy}<br />
+                      Chia tập: Train {pipelineReport.data_split?.train_count}, Val {pipelineReport.data_split?.val_count}, Test {pipelineReport.data_split?.test_count} ({pipelineReport.data_split?.split_ratio})
+                    </div>
+                  )}
+                </section>
+
+                {/* ===== 4. Cấu hình đã lưu ===== */}
+                <section className="dsx-card">
+                  <h2>
+                    4. Cấu hình đã lưu <small>bảng TIEN_XU_LY</small>
+                  </h2>
+                  <div className="dsx-sub" style={{ marginTop: -8 }}>
+                    <span />
+                    <button className="dsx-link" onClick={loadTienXuLy}><RefreshCw size={16} /> Làm mới</button>
+                  </div>
+                  <div className="dsx-table-wrap" style={{ maxHeight: 340 }}>
+                    <table className="dsx-table">
+                      <thead><tr><th>ID</th><th>Thiếu</th><th>Nhiễu</th><th>Chuẩn hóa</th><th>Train đến</th><th>Val đến</th></tr></thead>
+                      <tbody>
+                        {tienXuLyList.length > 0 ? tienXuLyList.map((txl) => (
                           <tr key={txl.ma_tien_xu_ly}>
-                            <td style={{ fontFamily: 'JetBrains Mono', fontWeight: 700, color: '#0284c7' }}>
-                              #{txl.ma_tien_xu_ly}
-                            </td>
+                            <td className="dsx-mono">#{txl.ma_tien_xu_ly}</td>
                             <td>{txl.cach_xu_ly_thieu}</td>
                             <td>{txl.cach_xu_ly_nhieu}</td>
-                            <td>
-                              <span style={{ padding: '3px 8px', background: '#e0f2fe', borderRadius: '4px', color: '#0284c7', border: '1px solid #bae6fd', fontWeight: 700 }}>
-                                {txl.phuong_phap_chuan_hoa}
-                              </span>
-                            </td>
-                            <td>{String(txl.ngay_ket_thuc_train || '').substring(0, 10)}</td>
-                            <td>{String(txl.ngay_ket_thuc_val || '').substring(0, 10)}</td>
+                            <td><span className="dsx-tag">{txl.phuong_phap_chuan_hoa}</span></td>
+                            <td className="dsx-mono">{String(txl.ngay_ket_thuc_train || '').substring(0, 10)}</td>
+                            <td className="dsx-mono">{String(txl.ngay_ket_thuc_val || '').substring(0, 10)}</td>
                           </tr>
-                        ))
-                      ) : (
-                        <tr>
-                          <td style={{ fontFamily: 'JetBrains Mono', fontWeight: 700, color: '#0284c7' }}>#1</td>
-                          <td>Noi_suy_tuyen_tinh</td>
-                          <td>Nguong_hop_ly</td>
-                          <td><span style={{ padding: '3px 8px', background: '#e0f2fe', borderRadius: '4px', color: '#0284c7', border: '1px solid #bae6fd', fontWeight: 700 }}>Z-score</span></td>
-                          <td>2023-12-31</td>
-                          <td>2024-12-31</td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                        )) : (
+                          <tr>
+                            <td className="dsx-mono">#1</td>
+                            <td>Noi_suy_tuyen_tinh</td>
+                            <td>Nguong_hop_ly</td>
+                            <td><span className="dsx-tag">Z-score</span></td>
+                            <td className="dsx-mono">2023-12-31</td>
+                            <td className="dsx-mono">2024-12-31</td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
               </div>
 
+              {/* Ghi chú khoa học: thu gọn mặc định */}
+              <details>
+                <summary>Ghi chú khoa học về tiền xử lý LST</summary>
+                <div>
+                  <section>
+                    <h3>Mây mùa mưa</h3>
+                    <p>Mùa mưa (tháng 5–10) mây phủ 60–85% ảnh Landsat/MODIS nên chuỗi LST bị khuyết. Nội suy tuyến tính phù hợp khi mất 1–2 chu kỳ; K-NN theo mùa tận dụng NDVI và lượng mưa; loại bỏ khi chỉ cần quan trắc không mây.</p>
+                  </section>
+                  <section>
+                    <h3>Nhiễu bức xạ (150 °C, −8 °C)</h3>
+                    <p>Giá trị cực đại do phản xạ mái tôn hoặc bão hòa kênh nhiệt; cực tiểu do bóng mây bị gán nhầm. Dùng ngưỡng vật lý, IQR hoặc Z-score để đánh dấu rồi coi như dữ liệu thiếu.</p>
+                  </section>
+                  <section>
+                    <h3>Chống rò rỉ dữ liệu</h3>
+                    <p>Chỉ fit tham số chuẩn hóa (min, max, mean, std) trên tập Train, rồi dùng lại cho Val và Test. Chuẩn hóa toàn chuỗi trước khi chia tập sẽ làm sai số đẹp một cách giả tạo.</p>
+                  </section>
+                </div>
+              </details>
+
             </div>
-
-            {/* 5. Bottom Row 2: Sổ tay Khoa học Tiền xử lý LST Viễn thám TP.HCM (Science Research Notebook) */}
-            <div className="glass-panel" style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)', paddingBottom: '10px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', fontWeight: 700, color: 'var(--text-main)' }}>
-                  <BookOpen size={16} color="#0284c7" />
-                  Sổ tay Khoa học: Tiền xử lý Viễn thám LST & Nghiên cứu Đảo nhiệt Đô thị TP.HCM
-                </div>
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  {[
-                    { id: 'cloud', label: '🌧️ Mây mùa mưa TP.HCM' },
-                    { id: 'outlier', label: '⚡ Nhiễu bức xạ (150 °C, -8 °C)' },
-                    { id: 'norm', label: '🔒 Chống rò rỉ dữ liệu (No Leakage)' }
-                  ].map(tab => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setScienceTab(tab.id)}
-                      style={{
-                        padding: '5px 12px',
-                        fontSize: '11.5px',
-                        borderRadius: '6px',
-                        border: scienceTab === tab.id ? '1px solid #0284c7' : '1.5px solid #cbd5e1',
-                        background: scienceTab === tab.id ? '#0284c7' : '#f8fafc',
-                        color: scienceTab === tab.id ? '#ffffff' : '#334155',
-                        cursor: 'pointer',
-                        fontWeight: scienceTab === tab.id ? 700 : 600,
-                        boxShadow: scienceTab === tab.id ? '0 2px 4px rgba(2, 132, 199, 0.25)' : 'none',
-                        transition: 'all 0.15s'
-                      }}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Tab 1: Che phủ mây */}
-              {scienceTab === 'cloud' && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', fontSize: '12.5px', color: '#1e293b', lineHeight: '1.6' }}>
-                  <div style={{ background: '#f0f9ff', padding: '14px 16px', borderRadius: '10px', border: '1px solid #bae6fd', borderLeft: '4px solid #0284c7', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
-                    <b style={{ color: '#0369a1', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px', fontSize: '13px' }}>
-                      <CloudRain size={16} color="#0284c7" />
-                      Đặc thù khí hậu nhiệt đới gió mùa tại TP.HCM
-                    </b>
-                    TP.HCM có 2 mùa rõ rệt: Mùa mưa (tháng 5 đến tháng 10) và mùa khô (tháng 11 đến tháng 4 năm sau). Trong mùa mưa, độ che phủ mây đối lưu nhiệt đạt 60% – 85% trên các cảnh ảnh Landsat 8/9 và MODIS, dẫn đến các pixel khuyết thiếu nghiêm trọng trong chuỗi thời gian quan trắc bề mặt nhiệt.
-                  </div>
-                  <div style={{ background: '#f0fdf4', padding: '14px 16px', borderRadius: '10px', border: '1px solid #bbf7d0', borderLeft: '4px solid #10b981', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
-                    <b style={{ color: '#047857', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px', fontSize: '13px' }}>
-                      <Sparkles size={16} color="#10b981" />
-                      Chiến lược xử lý khuyết thiếu tối ưu
-                    </b>
-                    • <b style={{ color: '#065f46' }}>Nội suy tuyến tính (Linear Interpolation):</b> Phù hợp khi mây che phủ ngắn hạn 1–2 chu kỳ (16–32 ngày).<br />
-                    • <b style={{ color: '#065f46' }}>K-NN Imputer theo chu kỳ mùa:</b> Tận dụng quan hệ giữa nhiệt độ LST, chỉ số thực vật NDVI và lượng mưa để phục hồi giá trị chính xác cao.<br />
-                    • <b style={{ color: '#065f46' }}>Loại bỏ (Drop):</b> Dùng khi mục tiêu chỉ huấn luyện trên các quan trắc hoàn toàn không mây.
-                  </div>
-                </div>
-              )}
-
-              {/* Tab 2: Nhiễu bức xạ */}
-              {scienceTab === 'outlier' && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', fontSize: '12.5px', color: '#1e293b', lineHeight: '1.6' }}>
-                  <div style={{ background: '#fff1f2', padding: '14px 16px', borderRadius: '10px', border: '1px solid #fecdd3', borderLeft: '4px solid #ef4444', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
-                    <b style={{ color: '#be123c', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px', fontSize: '13px' }}>
-                      <Zap size={16} color="#ef4444" />
-                      Bản chất vật lý của các điểm dị thường (150 °C, -8 °C, 82 °C)
-                    </b>
-                    • <b style={{ color: '#9f1239' }}>Nhiễu cực đại (150 °C, 82 °C):</b> Hiện tượng phản xạ gương mặt trời (specular solar reflection) từ các cụm mái tôn mạ kẽm nhà xưởng (KCN Tân Bình, Bình Tân) và hiện tượng bão hòa kênh hồng ngoại nhiệt TIRS Landsat Band 10 (&gt; 330 K).<br />
-                    • <b style={{ color: '#9f1239' }}>Nhiễu cực tiểu (-8 °C):</b> Do đỉnh mây dông vũ tích lạnh tầng cao hoặc bóng mây che phủ viễn thám bị thuật toán phân loại gán nhầm là nhiệt độ đất.
-                  </div>
-                  <div style={{ background: '#fffbeb', padding: '14px 16px', borderRadius: '10px', border: '1px solid #fde68a', borderLeft: '4px solid #f59e0b', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
-                    <b style={{ color: '#b45309', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px', fontSize: '13px' }}>
-                      <Sliders size={16} color="#f59e0b" />
-                      Thuật toán khử nhiễu khoa học
-                    </b>
-                    • <b style={{ color: '#78350f' }}>Ngưỡng hợp lý viễn thám:</b> Thiết lập khoảng nhiệt độ vật lý khả dĩ tại mặt đất đô thị nhiệt đới TP.HCM: [15.0 °C, 55–60 °C]. Mọi điểm ngoài khoảng đều quy về dữ liệu thiếu để nội suy lại.<br />
-                    • <b style={{ color: '#78350f' }}>Khoảng tứ phân vị (IQR 1.5x):</b> Nhận diện ngoại lai phi tham số, thích ứng linh hoạt theo từng tiểu vùng sinh thái.<br />
-                    • <b style={{ color: '#78350f' }}>Z-Score (&gt; 3.0 std):</b> Khử các độ lệch thống kê vượt quá 3 độ lệch chuẩn 3-Sigma.
-                  </div>
-                </div>
-              )}
-
-              {/* Tab 3: Chống rò rỉ dữ liệu */}
-              {scienceTab === 'norm' && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', fontSize: '12.5px', color: '#1e293b', lineHeight: '1.6' }}>
-                  <div style={{ background: '#fff1f2', padding: '14px 16px', borderRadius: '10px', border: '1px solid #fecdd3', borderLeft: '4px solid #e11d48', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
-                    <b style={{ color: '#be123c', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px', fontSize: '13px' }}>
-                      <ShieldAlert size={16} color="#e11d48" />
-                      Sai lầm phổ biến: Rò rỉ dữ liệu (Data Leakage)
-                    </b>
-                    Nếu lập trình viên chuẩn hóa toàn bộ chuỗi thời gian (2021–2025) bằng Min/Max chung trước khi chia tập, thông tin nhiệt độ tương lai của năm 2024–2025 sẽ bị "rò rỉ" vào tập huấn luyện. Điều này làm cho các chỉ số MAE, RMSE của mô hình AI đẹp một cách giả tạo nhưng sẽ dự báo sai khi triển khai thực tế.
-                  </div>
-                  <div style={{ background: '#f0fdf4', padding: '14px 16px', borderRadius: '10px', border: '1px solid #bbf7d0', borderLeft: '4px solid #059669', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
-                    <b style={{ color: '#047857', display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px', fontSize: '13px' }}>
-                      <CheckCircle2 size={16} color="#059669" />
-                      Nguyên tắc vàng Machine Learning chuỗi thời gian
-                    </b>
-                    • <b style={{ color: '#065f46' }}>Fit duy nhất trên tập Train (2021–2023):</b> Tính toán <code style={{ background: '#e0f2fe', color: '#0284c7', padding: '1px 6px', borderRadius: '4px', fontWeight: 700 }}>min_train, max_train, mean_train, std_train</code> chỉ từ dữ liệu quá khứ.<br />
-                    • <b style={{ color: '#065f46' }}>Transform tập Val (2024) và Test (2025):</b> Sử dụng lại chính các tham số của Train để chuẩn hóa dữ liệu tương lai mà không cập nhật lại tham số.<br />
-                    • <b style={{ color: '#065f46' }}>Đảm bảo tính chân thực:</b> Mô hình được kiểm tra trong môi trường "mù hoàn toàn" về tương lai.
-                  </div>
-                </div>
-              )}
-            </div>
-
           </div>
         )}
       </main>

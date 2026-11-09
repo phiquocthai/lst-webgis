@@ -7,7 +7,7 @@ import UserProfilePopup from './UserProfilePopup';
 import './landing.css';
 
 const FEATURES = [
-  { icon: MapIcon, title: 'Bản đồ WebGIS', text: 'Ranh giới 168 phường/xã, trạm đo và phân vùng nhiệt độ LST.', tab: 'gis' },
+  { icon: MapIcon, title: 'Bản đồ WebGIS', text: 'Ranh giới 167 phường xã, trạm đo và phân vùng nhiệt độ LST.', tab: 'gis' },
   { icon: BarChart3, title: 'Thống kê khu vực', text: 'Biểu đồ thanh ngang và bảng thống kê chi tiết từng xã/phường.', tab: 'statistics' },
   { icon: Cpu, title: 'Huấn luyện AI Lab', text: 'ARIMA, Random Forest, XGBoost và GCN-LSTM.', tab: 'training' },
   { icon: BarChart3, title: 'So sánh mô hình', text: 'MAE, RMSE, R² và MAPE trên cùng một bộ dữ liệu.', tab: 'comparison' },

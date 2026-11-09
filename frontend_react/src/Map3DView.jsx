@@ -253,6 +253,7 @@ export default function Map3DView({
   thresholdFilter = null,
   currentDate = '',
   showObservation = true, // Mặc định bật trong 3D để người dùng thấy rõ
+  showBorders = true, // Cho phép người dùng ẩn ranh giới phường/xã
   stations = [],
 }) {
   const mountRef = useRef(null);
@@ -543,6 +544,7 @@ export default function Map3DView({
           linewidth: 1,
         });
         const line = new THREE.LineSegments(edgesGeom, edgesMat);
+        line.visible = showBorders;
         mesh.add(line);
 
         group3D.add(mesh);
@@ -645,7 +647,7 @@ export default function Map3DView({
     return () => {
       scene.remove(group3D);
     };
-  }, [geoDistricts, dataLookup, selectedIndicator, extrusionScale, thresholdFilter, show3DStations, activeStations]);
+  }, [geoDistricts, dataLookup, selectedIndicator, extrusionScale, thresholdFilter, show3DStations, activeStations, showBorders]);
 
   // Highlight phường được chọn
   useEffect(() => {

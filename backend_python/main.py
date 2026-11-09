@@ -31,7 +31,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from database import db
-from models_ai import run_model_training
+from models_ai import run_model_training  # noqa: F401 (giữ tương thích)
+import ai_lab
 from preprocessor import LSTPreprocessor
 import csv_import
 
@@ -690,22 +691,31 @@ def trigger_training(req: TrainingRequest, authorization: Optional[str] = Header
     train_end_date = str(txl.get("ngay_ket_thuc_train") or "2023-12-31")
     val_end_date = str(txl.get("ngay_ket_thuc_val") or "2024-12-31")
 
-    prep = LSTPreprocessor(train_end_date=train_end_date, val_end_date=val_end_date)
-    df_clean, _ = prep.handle_missing(df)
-    df_clean, _ = prep.handle_outliers(df_clean)
-
     hyper_params = req.tham_so or {}
     start_time = datetime.now()
     try:
-        train_res = run_model_training(
-            model_name, df_clean, hyper_params,
+        # Áp dụng ĐÚNG các lựa chọn tiền xử lý từ giao diện (trước đây bị bỏ qua)
+        train_res = ai_lab.run_experiment(
+            df, model_name,
+            missing_strategy=req.cach_xu_ly_thieu,
+            outlier_strategy=req.cach_xu_ly_nhieu,
+            norm_method=req.phuong_phap_chuan_hoa,
             train_end_date=train_end_date, val_end_date=val_end_date,
+            hyper_params=hyper_params,
         )
         val_m = train_res["val_metrics"]
         test_m = train_res["test_metrics"]
+    except (ValueError, RuntimeError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Lỗi khi huấn luyện mô hình: {str(e)}")
     end_time = datetime.now()
+    hyper_params = {
+        **hyper_params,
+        "tien_xu_ly": {
+            "thieu": req.cach_xu_ly_thieu, "nhieu": req.cach_xu_ly_nhieu, "chuan_hoa": req.phuong_phap_chuan_hoa,
+        },
+    }
 
     run_id = db.execute_insert(
         """
@@ -730,7 +740,16 @@ def trigger_training(req: TrainingRequest, authorization: Optional[str] = Header
         "val_metrics": val_m,
         "test_metrics": test_m,
         "execution_seconds": round((end_time - start_time).total_seconds(), 2),
-        "details": train_res.get("details") or train_res.get("feature_importances"),
+        "details": train_res.get("details"),
+        "baselines": train_res["baselines"],
+        "skill_vs_climatology_pct": train_res["skill_vs_climatology_pct"],
+        "split": train_res["split"],
+        "preprocessing": train_res["preprocessing"],
+        "feature_importances": train_res["feature_importances"],
+        "series": train_res["series"],
+        "scatter": train_res["scatter"],
+        "per_area": train_res["per_area"],
+        "warnings": train_res["warnings"],
     }
 
 

@@ -114,14 +114,14 @@ body {
 }
 
 .brand-title {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 700;
   letter-spacing: -0.3px;
   color: #0f172a;
 }
 
 .brand-subtitle {
-  font-size: 11px;
+  font-size: 13px;
   color: #0891b2;
   font-weight: 600;
   display: flex;
@@ -144,7 +144,7 @@ body {
   background: transparent;
   border: none;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   padding: 7px 14px;
   border-radius: 8px;
@@ -188,7 +188,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   color: #ffffff;
 }
@@ -253,7 +253,7 @@ body {
 }
 
 .card-title {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -278,7 +278,7 @@ body {
 .legend-labels {
   display: flex;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   font-family: 'JetBrains Mono', monospace;
   color: #334155;
@@ -317,7 +317,7 @@ body {
   height: 48px;
   cursor: pointer;
   color: #0f172a;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
   transition: all 0.2s;
@@ -330,7 +330,7 @@ body {
 }
 
 .time-slider-cur-label {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   color: #0f172a;
   white-space: nowrap;
@@ -338,7 +338,7 @@ body {
 }
 
 .time-slider-date-txt {
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 800;
   color: #0e7490;
   margin-left: 4px;
@@ -386,7 +386,7 @@ body {
 }
 
 .time-slider-bounds {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   color: #64748b;
   text-align: right;
@@ -402,7 +402,7 @@ body {
   border-radius: 8px;
   color: var(--text-main);
   padding: 9px 12px;
-  font-size: 13px;
+  font-size: 15px;
   outline: none;
   transition: border-color 0.2s ease;
 }
@@ -414,7 +414,7 @@ body {
 
 .form-label {
   display: block;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   text-transform: uppercase;
   color: var(--text-muted);
@@ -438,7 +438,7 @@ body {
 }
 
 .metric-name {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text-muted);
 }
@@ -452,7 +452,7 @@ body {
 }
 
 .metric-sub {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--text-dim);
   margin-top: 2px;
 }
@@ -465,7 +465,7 @@ body {
   border: none;
   padding: 11px 16px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   cursor: pointer;
   display: flex;
@@ -491,7 +491,7 @@ body {
 .custom-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .custom-table th {
@@ -520,7 +520,7 @@ body {
   justify-content: center;
   border-radius: 50%;
   font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   color: white;
   box-shadow: 0 0 12px rgba(0,0,0,0.6);
@@ -580,7 +580,7 @@ body {
   padding: 3px 8px;
   border-radius: 16px;
   font-family: 'JetBrains Mono', monospace;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 800;
   color: #ffffff;
   border: 1.5px solid rgba(255, 255, 255, 0.95);
@@ -628,7 +628,7 @@ body {
   border: none;
   background: transparent;
   color: #94a3b8;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   border-radius: 4px;
   cursor: pointer;
@@ -646,7 +646,7 @@ body {
 .station-popup-card {
   font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
   color: #f8fafc;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.5;
   min-width: 260px;
 }
@@ -659,7 +659,7 @@ body {
   margin-bottom: 8px;
 }
 .station-popup-name {
-  font-size: 13.5px;
+  font-size: 15.5px;
   font-weight: 700;
   color: #38bdf8;
   margin: 0;
@@ -677,12 +677,12 @@ body {
   border: 1px solid rgba(255, 255, 255, 0.05);
 }
 .station-popup-cell-label {
-  font-size: 10px;
+  font-size: 12px;
   color: #94a3b8;
   display: block;
 }
 .station-popup-cell-val {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
   font-family: 'JetBrains Mono', monospace;
 }
@@ -722,7 +722,7 @@ body {
   backdrop-filter: blur(18px) saturate(140%);
 }
 .glass-panel:hover { border-color: rgba(34, 211, 238, 0.28); }
-.card-title { letter-spacing: 0.8px; font-size: 12px; }
+.card-title { letter-spacing: 0.8px; font-size: 14px; }
 
 .leaflet-container { background: #05070b !important; }
 .leaflet-control-zoom a { background: rgba(8, 12, 18, 0.85) !important; color: #e2e8f0 !important; border-color: rgba(255, 255, 255, 0.1) !important; }
@@ -796,7 +796,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   border-radius: 20px;
   padding: 6px 14px;
@@ -864,7 +864,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   display: grid;
   place-items: center;
   color: #ffffff;
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 700;
   box-shadow: 0 4px 12px rgba(8, 145, 178, 0.3);
 }
@@ -876,7 +876,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 }
 .profile-name {
   margin: 0;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
   color: #0f172a;
   white-space: nowrap;
@@ -887,7 +887,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 999px;
@@ -904,7 +904,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: 14px;
 }
 .profile-label {
   display: flex;
@@ -931,7 +931,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   background: rgba(239, 68, 68, 0.08);
   color: #ef4444;
   border: 1px solid rgba(239, 68, 68, 0.2);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.2s;
@@ -977,7 +977,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 }
 .auth-subtitle {
   margin: 0;
-  font-size: 12px;
+  font-size: 14px;
   color: #64748b;
   line-height: 1.4;
 }
@@ -1011,7 +1011,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   border: 0;
   background: transparent;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   color: #64748b;
   cursor: pointer;
@@ -1028,7 +1028,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   gap: 8px;
   padding: 10px 14px;
   border-radius: 10px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   margin-bottom: 14px;
 }
@@ -1053,7 +1053,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   gap: 6px;
 }
 .auth-field label {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   color: #334155;
 }
@@ -1073,7 +1073,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   padding: 10px 12px 10px 38px;
   border: 1px solid var(--border-color);
   border-radius: 10px;
-  font-size: 13px;
+  font-size: 15px;
   background: #f8fafc;
   color: #0f172a;
   outline: none;
@@ -1093,7 +1093,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   border-radius: 10px;
   background: linear-gradient(135deg, #0891b2, #ea580c);
   color: #ffffff;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -1115,7 +1115,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 .auth-footer {
   margin-top: 16px;
   text-align: center;
-  font-size: 12px;
+  font-size: 14px;
   color: #64748b;
 }
 .auth-footer a {
@@ -1148,7 +1148,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   gap: 6px;
   padding: 6px 14px;
   border-radius: 20px;
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 600;
   background: #f8fafc;
   color: #64748b;
@@ -1177,7 +1177,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   justify-content: space-between;
   padding: 12px 18px;
   border-radius: 10px;
-  font-size: 12.5px;
+  font-size: 14.5px;
   gap: 12px;
   box-shadow: var(--shadow-sm);
   animation: fadeIn 0.3s ease;
@@ -1197,7 +1197,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 .role-banner-btn {
   padding: 6px 14px;
   border-radius: 8px;
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 600;
   border: 1px solid rgba(245, 158, 11, 0.5);
   background: rgba(245, 158, 11, 0.2);
@@ -1250,7 +1250,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   gap: 6px;
 }
 .prep-filter-field label {
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 700;
   color: #334155;
   letter-spacing: 0.01em;
@@ -1262,7 +1262,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   border: 1.5px solid #cbd5e1;
   border-radius: 8px;
   color: #0f172a;
-  font-size: 12.5px;
+  font-size: 14.5px;
   font-weight: 600;
   outline: none;
   transition: all 0.2s ease;
@@ -1303,7 +1303,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
 }
 .prep-kpi-title {
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 700;
   letter-spacing: 0.02em;
 }
@@ -1314,7 +1314,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   line-height: 1.2;
 }
 .prep-kpi-desc {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -1330,7 +1330,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   border-radius: 6px;
   overflow: hidden;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 700;
   color: #ffffff;
 }
@@ -1358,7 +1358,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   border: 1px solid rgba(56, 189, 248, 0.5);
   border-radius: 8px;
   padding: 8px 12px;
-  font-size: 11.5px;
+  font-size: 13.5px;
   color: #f8fafc;
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.6);
   backdrop-filter: blur(8px);
@@ -1393,7 +1393,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: 13.5px;
   color: #475569;
   white-space: nowrap;
   overflow: hidden;
@@ -1425,7 +1425,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   background: transparent;
   padding: 5px 12px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   color: #64748b;
   cursor: pointer;
@@ -1461,7 +1461,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 }
 
 .extrusion-label {
-  font-size: 11px;
+  font-size: 13px;
   color: #64748b;
   font-weight: 600;
   margin-right: 2px;
@@ -1472,7 +1472,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   background: transparent;
   padding: 3px 8px;
   border-radius: 5px;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   color: #64748b;
   cursor: pointer;
@@ -1491,7 +1491,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   background: #ffffff;
   padding: 6px 12px;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   color: #334155;
   cursor: pointer;
@@ -1556,7 +1556,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   border: 1px solid #e2e8f0;
   border-radius: 20px;
   padding: 5px 14px;
-  font-size: 11px;
+  font-size: 13px;
   color: #64748b;
   font-weight: 500;
   pointer-events: none;
@@ -1585,13 +1585,13 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 }
 
 .map3d-tooltip-name {
-  font-size: 13.5px;
+  font-size: 15.5px;
   font-weight: 700;
   color: #0284c7;
 }
 
 .map3d-tooltip-sub {
-  font-size: 10.5px;
+  font-size: 12.5px;
   color: #64748b;
 }
 
@@ -1599,7 +1599,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: 11.5px;
+  font-size: 13.5px;
   color: #334155;
   margin-top: 3px;
 }
@@ -1638,7 +1638,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   display: flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: 13px;
   color: #475569;
   font-weight: 600;
   font-family: monospace;
@@ -1648,7 +1648,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: 13px;
   color: #64748b;
   border-left: 1px solid #e2e8f0;
   padding-left: 12px;
@@ -1670,7 +1670,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 }
 
 .in-map-legend-title {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   color: #334155;
   white-space: nowrap;
@@ -1691,7 +1691,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 .legend-grad-ticks {
   display: flex;
   justify-content: space-between;
-  font-size: 9px;
+  font-size: 12px;
   color: #64748b;
   font-weight: 600;
 }
@@ -1723,13 +1723,13 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 }
 
 .north-letter {
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 900;
   color: #ef4444;
 }
 
 .north-pointer {
-  font-size: 10px;
+  font-size: 12px;
   color: #0f172a;
   transform: translateY(-2px);
 }
@@ -1748,7 +1748,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 }
 
 .role-switcher-label {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   color: #64748b;
   margin-left: 8px;
@@ -1760,7 +1760,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   background: transparent;
   padding: 4px 10px;
   border-radius: 14px;
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 600;
   color: #64748b;
   cursor: pointer;
@@ -1808,14 +1808,14 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 }
 
 .viewer-role-banner-content h4 {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   color: #92400e;
   margin-bottom: 4px;
 }
 
 .viewer-role-banner-content p {
-  font-size: 12.5px;
+  font-size: 14.5px;
   color: #78350f;
   line-height: 1.5;
   margin-bottom: 10px;
@@ -1827,7 +1827,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   color: #ffffff;
   padding: 6px 14px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
@@ -1889,13 +1889,13 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 }
 
 .ward-list-title {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 700;
   color: #0f172a;
 }
 
 .ward-list-sub {
-  font-size: 11.5px;
+  font-size: 13.5px;
   color: #64748b;
 }
 
@@ -1927,7 +1927,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   background: #f8fafc;
   padding: 7px 8px;
   border-radius: 6px;
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 600;
   color: #64748b;
   cursor: pointer;
@@ -1974,7 +1974,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 }
 
 .ward-threshold-title {
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 700;
   color: #334155;
   display: flex;
@@ -1986,7 +1986,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   background: none;
   border: none;
   color: #0284c7;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -2005,7 +2005,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   background: #ffffff;
   padding: 4px 10px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 13px;
   color: #475569;
   font-weight: 500;
   cursor: pointer;
@@ -2033,7 +2033,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   padding: 5px 8px;
   border-radius: 6px;
   border: 1px solid #cbd5e1;
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 600;
   color: #0f172a;
   background: #ffffff;
@@ -2047,7 +2047,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   padding: 5px 8px;
   border-radius: 6px;
   border: 1px solid #cbd5e1;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   color: #0f172a;
   text-align: center;
@@ -2059,7 +2059,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   color: #ffffff;
   padding: 6px 12px;
   border-radius: 6px;
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -2091,7 +2091,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   border: none;
   background: transparent;
   width: 100%;
-  font-size: 12px;
+  font-size: 14px;
   color: #0f172a;
   outline: none;
 }
@@ -2103,7 +2103,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 }
 
 .ward-count-badge {
-  font-size: 11px;
+  font-size: 13px;
   color: #64748b;
   white-space: nowrap;
 }
@@ -2127,7 +2127,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   text-align: center;
   gap: 10px;
   color: #64748b;
-  font-size: 13px;
+  font-size: 15px;
 }
 
 .ward-reset-btn {
@@ -2136,7 +2136,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   color: #0284c7;
   padding: 6px 14px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -2166,7 +2166,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 }
 .rank-badge {
   display: inline-block;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   color: #64748b;
   background: #f1f5f9;
@@ -2189,12 +2189,12 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   margin-bottom: 4px;
 }
 .ward-card-name {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 700;
   color: #0f172a;
 }
 .ward-card-type {
-  font-size: 10.5px;
+  font-size: 12.5px;
   color: #94a3b8;
 }
 
@@ -2207,7 +2207,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   display: flex;
   align-items: center;
   gap: 3px;
-  font-size: 11px;
+  font-size: 13px;
   color: #64748b;
 }
 .ward-metric-chip.lst strong {
@@ -2229,7 +2229,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   background: #f8fafc;
   padding: 5px 10px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   color: #0284c7;
   cursor: pointer;
@@ -2282,7 +2282,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 }
 
 .map-frame-tag {
-  font-size: 12.5px;
+  font-size: 14.5px;
   font-weight: 600;
   color: #0284c7;
 }
@@ -2293,7 +2293,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   color: #ffffff;
   padding: 6px 14px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   display: flex;
@@ -2340,7 +2340,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 }
 
 .a4-gov-label {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   letter-spacing: 1px;
   color: #334155;
@@ -2357,7 +2357,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 }
 
 .a4-map-sub-title {
-  font-size: 11.5px;
+  font-size: 13.5px;
   color: #475569;
   font-style: italic;
 }
@@ -2387,7 +2387,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 /* Coordinates Ticks */
 .a4-coord-tick {
   position: absolute;
-  font-size: 9px;
+  font-size: 12px;
   font-family: monospace;
   font-weight: 600;
   color: #475569;
@@ -2418,12 +2418,12 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   line-height: 1;
 }
 .compass-n {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 900;
   color: #dc2626;
 }
 .compass-needle {
-  font-size: 14px;
+  font-size: 15px;
   color: #0f172a;
   transform: translateY(-2px);
 }
@@ -2458,12 +2458,12 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
   display: flex;
   justify-content: space-between;
   width: 120px;
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 600;
   color: #0f172a;
 }
 .scalebar-ratio {
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 700;
   color: #334155;
 }
@@ -2484,7 +2484,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 }
 
 .a4-legend-title {
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 800;
   color: #0f172a;
   text-transform: uppercase;
@@ -2494,7 +2494,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 }
 
 .a4-legend-sub {
-  font-size: 10px;
+  font-size: 12px;
   color: #64748b;
   margin-bottom: 8px;
 }
@@ -2520,7 +2520,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 }
 
 .legend-desc {
-  font-size: 10.5px;
+  font-size: 12.5px;
   color: #1e293b;
   font-weight: 500;
 }
@@ -2528,7 +2528,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 .a4-meta-row {
   display: flex;
   justify-content: space-between;
-  font-size: 10.5px;
+  font-size: 12.5px;
   padding: 2px 0;
   border-bottom: 1px dotted #e2e8f0;
 }
@@ -2544,7 +2544,7 @@ input[type='checkbox'], input[type='range'] { accent-color: #0891b2; }
 .a4-map-footer {
   display: flex;
   justify-content: space-between;
-  font-size: 10px;
+  font-size: 12px;
   color: #64748b;
   border-top: 1px solid #0f172a;
   padding-top: 6px;
