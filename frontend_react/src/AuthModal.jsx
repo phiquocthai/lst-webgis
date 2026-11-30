@@ -1,3 +1,4 @@
+import { API_BASE } from './config';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, User, Lock, Mail, Shield, AlertCircle, CheckCircle, ArrowRight } from 'lucide-react';
@@ -32,7 +33,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login', onAu
 
     try {
       if (mode === 'login') {
-        const res = await fetch('/api/auth/login', {
+        const res = await fetch(`${API_BASE}/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -49,7 +50,7 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login', onAu
         if (onAuthSuccess) onAuthSuccess(data.user);
         onClose();
       } else {
-        const res = await fetch('/api/auth/register', {
+        const res = await fetch(`${API_BASE}/auth/register`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
