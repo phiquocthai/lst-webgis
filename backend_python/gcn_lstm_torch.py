@@ -143,12 +143,28 @@ if TORCH_AVAILABLE:
             return pred
 
 
-def _standardize_fit(X_train: np.ndarray):
-    """Z-score fit CHỈ trên tập train (tránh rò rỉ dữ liệu), áp dụng theo từng đặc trưng."""
-    mean = X_train.reshape(-1, X_train.shape[-1]).mean(axis=0)
-    std = X_train.reshape(-1, X_train.shape[-1]).std(axis=0)
+def _fit_scaler(X_train: np.ndarray, norm_method: str = "z_score"):
+    """Fit tham số chuẩn hoá CHỈ trên tập train (tránh rò rỉ dữ liệu): hỗ trợ z_score, min_max, none."""
+    flat = X_train.reshape(-1, X_train.shape[-1])
+    if norm_method == "min_max":
+        lo = flat.min(axis=0)
+        hi = flat.max(axis=0)
+        span = hi - lo
+        span[span < 1e-6] = 1.0
+        return lo, span
+    if norm_method == "none":
+        offset = np.zeros(X_train.shape[-1], dtype=np.float64)
+        scale = np.ones(X_train.shape[-1], dtype=np.float64)
+        return offset, scale
+    mean = flat.mean(axis=0)
+    std = flat.std(axis=0)
     std[std < 1e-6] = 1.0
     return mean, std
+
+
+def _standardize_fit(X_train: np.ndarray):
+    """Giữ tương thích: chuẩn hoá Z-score fit CHỈ trên tập train."""
+    return _fit_scaler(X_train, "z_score")
 
 
 def _standardize_apply(X: np.ndarray, mean: np.ndarray, std: np.ndarray) -> np.ndarray:
@@ -165,11 +181,12 @@ def train_gcn_lstm(
     epochs: int = 40,
     lr: float = 0.01,
     k_neighbors: int = 4,
+    norm_method: str = "z_score",
 ):
     """
     Huấn luyện GCN-LSTM thật, chia TRAIN/VAL/TEST theo mốc thời gian
-    (không theo vị trí dòng như bản cũ), và KHÔNG dùng y_test để chỉnh sửa
-    kết quả dự đoán.
+    (không theo vị trí dòng như bản cũ), áp dụng chuẩn hoá theo norm_method
+    fit thuần trên TRAIN, và trả về đầy đủ ma trận dự báo để dựng biểu đồ & sai số từng khu vực.
     """
     if not TORCH_AVAILABLE:
         raise ImportError(
@@ -188,32 +205,38 @@ def train_gcn_lstm(
         df[col] = df[col].fillna(df[col].median() if not df[col].isna().all() else 0.0)
 
     X, dates, coords = pivot_to_tensor(df)
+    # Ánh xạ coords (kinh_do, vi_do) -> mã khu vực để thống kê sai số theo khu vực
+    if "ma_khu_vuc" in df.columns:
+        coord_map = (
+            df.dropna(subset=["ma_khu_vuc"])
+            .drop_duplicates(subset=["kinh_do", "vi_do"])
+            .set_index(["kinh_do", "vi_do"])["ma_khu_vuc"]
+            .to_dict()
+        )
+        station_labels = [str(coord_map.get((c[0], c[1]), f"{c[0]:.4f}_{c[1]:.4f}")) for c in coords]
+    else:
+        station_labels = [f"{c[0]:.4f}_{c[1]:.4f}" for c in coords]
+
     dates = pd.to_datetime(dates)
     train_end = pd.to_datetime(train_end_date)
     val_end = pd.to_datetime(val_end_date)
 
     train_mask = dates <= train_end
-    val_mask = (dates > train_end) & (dates <= val_end)
-    test_mask = dates > val_end
-
     if train_mask.sum() <= seq_len:
         raise ValueError(
             f"Không đủ dữ liệu TRAIN trước {train_end_date} để tạo cửa sổ {seq_len} bước "
             f"(chỉ có {int(train_mask.sum())} mốc thời gian)."
         )
 
-    # Chuẩn hoá: fit trên TRAIN, áp dụng cho cả 3 tập (đúng nguyên tắc chống rò rỉ)
-    mean, std = _standardize_fit(X[train_mask])
-    X_norm = _standardize_apply(X, mean, std)
-    lst_mean, lst_std = mean[0], std[0]  # để un-standardize dự báo LST (feature 0)
+    # Chuẩn hoá theo lựa chọn giao diện: fit CHỈ trên TRAIN (tránh rò rỉ)
+    offset, scale = _fit_scaler(X[train_mask], norm_method=norm_method)
+    X_norm = _standardize_apply(X, offset, scale)
+    lst_offset, lst_scale = offset[0], scale[0]
 
     a_hat = build_adjacency(coords, k=k_neighbors)
 
-    # Cửa sổ trượt được tạo trên TOÀN BỘ chuỗi đã chuẩn hoá, sau đó lọc theo
-    # ngày của NHÃN (target date) để đảm bảo input của 1 mẫu test không
-    # "nhìn thấy" nhãn test khác, và KHÔNG mẫu nào có input vượt quá ngày hiện tại của nó.
     X_all, y_all = make_windows(X_norm, seq_len)
-    target_dates = dates[seq_len:]  # ngày tương ứng với mỗi target trong X_all/y_all
+    target_dates = dates[seq_len:]
 
     train_idx = np.where(target_dates <= train_end)[0]
     val_idx = np.where((target_dates > train_end) & (target_dates <= val_end))[0]
@@ -226,9 +249,11 @@ def train_gcn_lstm(
         )
 
     device = torch.device("cpu")
+    torch.manual_seed(42)
     model = GCNLSTM(in_features=X.shape[-1], gcn_hidden=gcn_hidden, lstm_hidden=lstm_hidden).to(device)
     a_hat_t = torch.tensor(a_hat, dtype=torch.float32, device=device)
-    optimizer = torch.optim.Adam(model.parameters(), lr=lr)
+    eff_lr = min(lr, 0.005) if norm_method == "none" else lr
+    optimizer = torch.optim.Adam(model.parameters(), lr=eff_lr)
     loss_fn = nn.MSELoss()
 
     X_train_t = torch.tensor(X_all[train_idx], dtype=torch.float32, device=device)
@@ -245,7 +270,6 @@ def train_gcn_lstm(
         loss.backward()
         optimizer.step()
 
-        # Theo dõi val loss để giữ lại checkpoint tốt nhất (early-stopping đơn giản)
         model.eval()
         with torch.no_grad():
             X_val_t = torch.tensor(X_all[val_idx], dtype=torch.float32, device=device)
@@ -266,18 +290,23 @@ def train_gcn_lstm(
         with torch.no_grad():
             Xt = torch.tensor(X_all[idx], dtype=torch.float32, device=device)
             pred_norm = model(Xt, a_hat_t).numpy()
-        return pred_norm * lst_std + lst_mean  # un-standardize về độ C thật
+        return pred_norm * lst_scale + lst_offset
 
-    val_pred = _predict_unstandardized(val_idx).flatten()
-    val_true = (y_all[val_idx] * lst_std + lst_mean).flatten()
-    test_pred = _predict_unstandardized(test_idx).flatten()
-    test_true = (y_all[test_idx] * lst_std + lst_mean).flatten()
+    val_pred_mat = _predict_unstandardized(val_idx)
+    val_true_mat = y_all[val_idx] * lst_scale + lst_offset
+    test_pred_mat = _predict_unstandardized(test_idx)
+    test_true_mat = y_all[test_idx] * lst_scale + lst_offset
 
     return {
-        "val_pred": val_pred,
-        "val_true": val_true,
-        "test_pred": test_pred,
-        "test_true": test_true,
+        "val_pred": val_pred_mat.flatten(),
+        "val_true": val_true_mat.flatten(),
+        "test_pred": test_pred_mat.flatten(),
+        "test_true": test_true_mat.flatten(),
+        "test_pred_mat": test_pred_mat,
+        "test_true_mat": test_true_mat,
+        "test_dates": [pd.Timestamp(dt).strftime("%Y-%m-%d") for dt in target_dates[test_idx]],
+        "station_labels": station_labels,
+        "norm_method": norm_method,
         "num_stations": X.shape[1],
         "seq_len": seq_len,
         "epochs_run": epochs,

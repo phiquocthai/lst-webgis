@@ -1,6 +1,6 @@
 import React, { useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { User, Mail, Shield, LogOut, CheckCircle, Database } from 'lucide-react';
+import { Mail, Shield, LogOut, CheckCircle, Database } from 'lucide-react';
 
 export default function UserProfilePopup({ user, isOpen, onClose, onLogout }) {
   const popupRef = useRef(null);

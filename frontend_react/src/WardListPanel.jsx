@@ -3,14 +3,12 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   ListFilter,
   Search,
-  ArrowUpDown,
   Flame,
   Leaf,
   SunMedium,
   Crosshair,
   X,
   SlidersHorizontal,
-  ChevronRight,
   Info
 } from 'lucide-react';
 
@@ -21,7 +19,6 @@ export default function WardListPanel({
   onSelectWard,
   thresholdFilter,
   setThresholdFilter,
-  selectedIndicator = 'LST',
 }) {
   const [sortKey, setSortKey] = useState('LST_DESC'); // LST_DESC | NDVI_ASC | TVDI_DESC
   const [searchQuery, setSearchQuery] = useState('');
@@ -32,9 +29,9 @@ export default function WardListPanel({
       .filter(item => item && item.ten_khu_vuc && !item.ten_khu_vuc.includes('Côn Đảo'))
       .map(item => ({
         ...item,
-        lst: Number(item.gia_tri_lst || 32.0),
-        ndvi: Number(item.ndvi || 0.35),
-        tvdi: Number(item.tvdi || 0.55),
+        lst: Number(item.gia_tri_lst ?? 32.0),
+        ndvi: Number(item.ndvi ?? 0.35),
+        tvdi: Number(item.tvdi ?? 0.55),
       }));
   }, [khuVucLst]);
 
@@ -64,14 +61,16 @@ export default function WardListPanel({
       }
 
       // Kiểm tra ngưỡng nếu đang bật
-      if (thresholdFilter && thresholdFilter.enabled) {
+      if (thresholdFilter && thresholdFilter.enabled && thresholdFilter.value !== '' && thresholdFilter.value !== null && thresholdFilter.value !== undefined) {
         const { metric, op, value } = thresholdFilter;
         const val = metric === 'NDVI' ? item.ndvi : metric === 'TVDI' ? item.tvdi : item.lst;
         const threshold = Number(value);
-        if (op === '>') return val > threshold;
-        if (op === '>=') return val >= threshold;
-        if (op === '<') return val < threshold;
-        if (op === '<=') return val <= threshold;
+        if (!Number.isNaN(threshold)) {
+          if (op === '>') return val > threshold;
+          if (op === '>=') return val >= threshold;
+          if (op === '<') return val < threshold;
+          if (op === '<=') return val <= threshold;
+        }
       }
       return true;
     });
@@ -221,9 +220,16 @@ export default function WardListPanel({
 
               <input
                 type="number"
-                step="0.5"
-                value={thresholdFilter?.value || 35.0}
-                onChange={e => setThresholdFilter(prev => ({ ...prev, enabled: true, value: parseFloat(e.target.value) || 0 }))}
+                step={thresholdFilter?.metric === 'LST' ? '0.5' : '0.05'}
+                value={thresholdFilter?.value ?? ''}
+                onChange={e => {
+                  const raw = e.target.value;
+                  setThresholdFilter(prev => ({
+                    ...prev,
+                    enabled: true,
+                    value: raw === '' ? '' : parseFloat(raw),
+                  }));
+                }}
                 className="ward-input-val"
                 placeholder="Ngưỡng..."
               />

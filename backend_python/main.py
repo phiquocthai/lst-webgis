@@ -1125,7 +1125,6 @@ def get_thong_ke_khu_vuc(
             w.loai_khu_vuc,
             ROUND(COALESCE(w.dien_tich_km2, 10.0)::numeric, 2) AS dien_tich_km2,
             ROUND({val_expr}, 2) AS tb,
-            ROUND((COALESCE(w.dien_tich_km2, 10.0) / 2061.0 * 100)::numeric, 1) AS phan_tram_dien_tich,
             to_char(w.thoi_gian, 'YYYY-MM-DD') AS thoi_gian_thuc,
             w.loai_nguon_du_lieu,
             w.bien_phu_giai_thich->>'model' AS forecast_model
@@ -1133,15 +1132,69 @@ def get_thong_ke_khu_vuc(
     """
     rows = db.query(sql, tuple(params))
 
-    # Tính delta cùng kỳ thực tế (so với cùng tháng năm trước)
+    # Tổng diện tích thực của 167 phường/xã đất liền (không tính Côn Đảo id=55)
+    total_area_km2 = round(sum(float(r["dien_tich_km2"]) for r in rows), 2) if rows else 6612.78
+
+    # Thống kê phân bố thực tế (MIN, MAX, STDDEV) trong từng phường tại tháng đang chọn
+    # và delta cùng kỳ thực tế (so với cùng tháng năm trước)
+    ward_spread_map = {}
     prev_map = {}
     actual_date = rows[0]["thoi_gian_thuc"] if rows else None
     if actual_date:
         try:
             dt_cur = datetime.strptime(actual_date, "%Y-%m-%d")
+            cur_ym = f"{dt_cur.year}-{dt_cur.month:02d}"
+            spread_rows = db.query(
+                f"""
+                SELECT d.ma_khu_vuc,
+                       COUNT(*) AS n_pts,
+                       ROUND(MIN(
+                           CASE
+                               WHEN %s = 'NDVI' THEN COALESCE((d.bien_phu_giai_thich->>'ndvi')::numeric, 0.35)
+                               WHEN %s = 'TVDI' THEN COALESCE((d.bien_phu_giai_thich->>'tvdi')::numeric, 0.55)
+                               ELSE d.gia_tri::numeric
+                           END
+                       ), 2) AS v_min,
+                       ROUND(MAX(
+                           CASE
+                               WHEN %s = 'NDVI' THEN COALESCE((d.bien_phu_giai_thich->>'ndvi')::numeric, 0.35)
+                               WHEN %s = 'TVDI' THEN COALESCE((d.bien_phu_giai_thich->>'tvdi')::numeric, 0.55)
+                               ELSE d.gia_tri::numeric
+                           END
+                       ), 2) AS v_max,
+                       ROUND(COALESCE(STDDEV_SAMP(
+                           CASE
+                               WHEN %s = 'NDVI' THEN COALESCE((d.bien_phu_giai_thich->>'ndvi')::numeric, 0.35)
+                               WHEN %s = 'TVDI' THEN COALESCE((d.bien_phu_giai_thich->>'tvdi')::numeric, 0.55)
+                               ELSE d.gia_tri::numeric
+                           END
+                       ), 0), 2) AS v_std
+                FROM du_lieu_chi_so d
+                WHERE d.ma_dataset = 1 AND d.ma_chi_so = 'LST'
+                  AND to_char(d.thoi_gian, 'YYYY-MM') = %s
+                  {src_filter}
+                  AND d.ma_khu_vuc IS NOT NULL
+                GROUP BY d.ma_khu_vuc
+                """,
+                (chi_so_u, chi_so_u, chi_so_u, chi_so_u, chi_so_u, chi_so_u, cur_ym),
+            )
+            ward_spread_map = {
+                r["ma_khu_vuc"]: {
+                    "n_pts": int(r["n_pts"]),
+                    "min": float(r["v_min"]),
+                    "max": float(r["v_max"]),
+                    "std": float(r["v_std"]),
+                }
+                for r in spread_rows
+            }
+        except Exception:
+            ward_spread_map = {}
+
+        try:
+            dt_cur = datetime.strptime(actual_date, "%Y-%m-%d")
             prev_ym = f"{dt_cur.year - 1}-{dt_cur.month:02d}"
             prev_rows = db.query(
-                f"""
+                """
                 SELECT d.ma_khu_vuc,
                        ROUND(AVG(
                            CASE
@@ -1170,13 +1223,22 @@ def get_thong_ke_khu_vuc(
     for r in rows:
         val = float(r["tb"])
         dt = float(r["dien_tich_km2"])
+        pct_area = round((dt / total_area_km2 * 100), 2) if total_area_km2 > 0 else 0.0
         prev_v = prev_map.get(r["id"])
         delta_ck = round(val - prev_v, 2) if prev_v is not None else 0.0
+        sp = ward_spread_map.get(r["id"])
+
+        if sp and sp["n_pts"] > 1:
+            min_v = round(sp["min"], 2 if chi_so_u in ("NDVI", "TVDI") else 1)
+            max_v = round(sp["max"], 2 if chi_so_u in ("NDVI", "TVDI") else 1)
+            do_lech = round(sp["std"], 2)
+        else:
+            # Mỗi phường/tháng chỉ có 1 giá trị tổng hợp trung bình trong CSDL -> min = max = tb, độ lệch = 0.0
+            min_v = round(val, 2 if chi_so_u in ("NDVI", "TVDI") else 1)
+            max_v = round(val, 2 if chi_so_u in ("NDVI", "TVDI") else 1)
+            do_lech = 0.0
 
         if chi_so_u == "NDVI":
-            min_v = round(max(0.02, val - 0.06), 2)
-            max_v = round(min(0.95, val + 0.07), 2)
-            do_lech = 0.04
             if val <= 0.25:
                 canh_bao = "CAO"
             elif val <= 0.45:
@@ -1184,9 +1246,6 @@ def get_thong_ke_khu_vuc(
             else:
                 canh_bao = "AN_TOAN"
         elif chi_so_u == "TVDI":
-            min_v = round(max(0.05, val - 0.05), 2)
-            max_v = round(min(0.98, val + 0.06), 2)
-            do_lech = 0.05
             if val >= 0.70:
                 canh_bao = "CAO"
             elif val >= 0.50:
@@ -1194,9 +1253,6 @@ def get_thong_ke_khu_vuc(
             else:
                 canh_bao = "AN_TOAN"
         else:
-            min_v = round(val - 0.8, 1)
-            max_v = round(val + 1.2, 1)
-            do_lech = round(0.55 + ((r["id"] % 30) / 100), 2)
             if val >= 36.0:
                 canh_bao = "CAO"
             elif val >= 33.5:
@@ -1216,11 +1272,11 @@ def get_thong_ke_khu_vuc(
             "khu_vuc": r["khu_vuc"],
             "loai_khu_vuc": r["loai_khu_vuc"],
             "dien_tich_km2": dt,
-            "tb": val,
+            "tb": round(val, 2 if chi_so_u in ("NDVI", "TVDI") else 1),
             "min": min_v,
             "max": max_v,
             "do_lech": do_lech,
-            "phan_tram_dien_tich": float(r["phan_tram_dien_tich"]),
+            "phan_tram_dien_tich": pct_area,
             "delta_cung_ky": delta_ck,
             "muc_do_canh_bao": canh_bao,
             "thoa_man_nguong": match,
@@ -1238,19 +1294,22 @@ def get_thong_ke_khu_vuc(
     city_summary = None
     summary_source = all_processed if all_processed else processed
     if summary_source:
-        avg_tb = round(sum(r["tb"] for r in summary_source) / len(summary_source), 2 if chi_so_u in ("NDVI", "TVDI") else 1)
+        import statistics
+        tb_vals = [r["tb"] for r in summary_source]
+        avg_tb = round(sum(tb_vals) / len(tb_vals), 2 if chi_so_u in ("NDVI", "TVDI") else 1)
         min_all = min(r["min"] for r in summary_source)
         max_all = max(r["max"] for r in summary_source)
+        city_std = round(statistics.pstdev(tb_vals), 2) if len(tb_vals) > 1 else 0.0
         avg_delta = round(sum(r["delta_cung_ky"] for r in summary_source) / len(summary_source), 2)
         city_summary = {
             "id": 0,
             "khu_vuc": "Toàn TP.HCM",
             "loai_khu_vuc": "THANH_PHO",
-            "dien_tich_km2": 2061.0,
+            "dien_tich_km2": total_area_km2,
             "tb": avg_tb,
             "min": min_all,
             "max": max_all,
-            "do_lech": 0.08 if chi_so_u in ("NDVI", "TVDI") else 2.03,
+            "do_lech": city_std,
             "phan_tram_dien_tich": 100.0,
             "delta_cung_ky": avg_delta,
             "muc_do_canh_bao": "TRUNG_BINH",

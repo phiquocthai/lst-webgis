@@ -54,7 +54,6 @@ export default function Map3DView({
   selectedWard = null,
   onSelectWard,
   thresholdFilter = null,
-  currentDate = '',
   showBorders = true, // Cho phép người dùng bật/tắt ranh giới phường/xã (khi tắt: hiển thị đồng nhất LST/NDVI TB toàn thành phố)
   currentDateInfo = {},
   resetViewTrigger = 0,
@@ -79,19 +78,13 @@ export default function Map3DView({
     return map;
   }, [khuVucLst]);
 
-  // Kiểm tra điều kiện lọc ngưỡng
-  const isMatchThreshold = (val) => {
-    if (!thresholdFilter || !thresholdFilter.enabled) return true;
-    const { op, value } = thresholdFilter;
-    const v = Number(val);
-    const target = Number(value);
-    if (isNaN(v) || isNaN(target)) return true;
-    if (op === '>') return v > target;
-    if (op === '>=') return v >= target;
-    if (op === '<') return v < target;
-    if (op === '<=') return v <= target;
-    return true;
-  };
+  const totalMainlandArea = useMemo(() => {
+    const features = geoDistricts?.features || [];
+    const sum = features
+      .filter(f => !f?.properties?.name?.includes('Côn Đảo'))
+      .reduce((acc, f) => acc + (Number(f?.properties?.dien_tich_km2) || 0), 0);
+    return sum > 0 ? Math.round(sum * 100) / 100 : 6612.78;
+  }, [geoDistricts]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -282,7 +275,17 @@ export default function Map3DView({
 
       // Tính màu sắc khối 3D chuẩn 8 cấp GEE
       const hexColor = getIndicatorColorHex(metricVal, selectedIndicator);
-      const isMatch = isMatchThreshold(metricVal);
+      let isMatch = true;
+      if (thresholdFilter && thresholdFilter.enabled && thresholdFilter.value !== '' && thresholdFilter.value !== null && thresholdFilter.value !== undefined) {
+        const v = Number(metricVal);
+        const target = Number(thresholdFilter.value);
+        if (!Number.isNaN(v) && !Number.isNaN(target)) {
+          if (thresholdFilter.op === '>') isMatch = v > target;
+          else if (thresholdFilter.op === '>=') isMatch = v >= target;
+          else if (thresholdFilter.op === '<') isMatch = v < target;
+          else if (thresholdFilter.op === '<=') isMatch = v <= target;
+        }
+      }
 
       // Phân tích hình học Polygon / MultiPolygon
       const geomType = feature.geometry?.type;
@@ -461,7 +464,7 @@ export default function Map3DView({
             ma_khu_vuc: 1,
             ten_khu_vuc: 'Toàn TP. Hồ Chí Minh',
             loai_khu_vuc: 'Thành phố trực thuộc TW',
-            dien_tich_km2: 2095,
+            dien_tich_km2: totalMainlandArea,
             current_lst: data.avgLst,
             current_ndvi: data.avgNdvi,
           });

@@ -1,7 +1,7 @@
 import { useMemo, useState, Component } from 'react';
 import { MeshGradient, PulsingBorder } from '@paper-design/shaders-react';
 import { motion } from 'framer-motion';
-import { Flame, ArrowUpRight, Map as MapIcon, Cpu, BarChart3, Database, User, LogIn, UserPlus } from 'lucide-react';
+import { Flame, ArrowUpRight, Map as MapIcon, Cpu, BarChart3, Database, LogIn, UserPlus } from 'lucide-react';
 import AuthModal from './AuthModal';
 import UserProfilePopup from './UserProfilePopup';
 import './landing.css';

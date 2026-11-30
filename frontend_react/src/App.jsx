@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
@@ -9,18 +9,11 @@ import {
   Layers,
   Play,
   Pause,
-  RotateCcw,
   Flame,
   Thermometer,
-  CloudRain,
-  Wind,
-  CheckCircle2,
   Clock,
   Sparkles,
-  ArrowRight,
   ShieldAlert,
-  ChevronRight,
-  Filter,
   LogIn,
   UserPlus,
   Search,
@@ -28,32 +21,19 @@ import {
   FileText,
   Download,
   TrendingUp,
-  Calendar,
   UploadCloud,
   Check,
   Lock,
-  AlertTriangle,
-  Sliders,
-  Settings,
   ShieldCheck,
-  FileSpreadsheet,
-  Eye,
   RefreshCw,
   Globe,
   Maximize2,
-  SlidersHorizontal,
   ListFilter,
-  Crosshair,
   Compass,
   MapPin,
-  Leaf,
-  SunMedium,
   BookOpen,
-  HelpCircle,
-  Info,
   Activity,
-  Zap,
-  Radio
+  Zap
 } from 'lucide-react';
 import AuthModal from './AuthModal';
 import UserProfilePopup from './UserProfilePopup';
@@ -154,7 +134,7 @@ const PREP_DISTRICT_CONFIGS = {
 };
 
 // Hàm tính toán tiền xử lý chuỗi LST phản hồi tức thì
-function computePreprocessingSeries(districtKey, missingMethod, outlierMethod, threshold, normMethod, trainEndYear) {
+function computePreprocessingSeries(districtKey, missingMethod, outlierMethod, threshold, normMethod) {
   const cfg = PREP_DISTRICT_CONFIGS[districtKey] || PREP_DISTRICT_CONFIGS['Quận 1'];
 
   // 1. Tạo chuỗi quan trắc thô 46 mốc
@@ -323,176 +303,6 @@ const getTVDIColor = (val) => {
   return '#ff0000';                 // Đỏ rực (>= 0.85 - Khô hạn đặc biệt gay gắt)
 };
 
-// Danh sách 10 trạm quan trắc viễn thám & khí tượng bề mặt trọng điểm TP.HCM
-const TRAM_VIEN_THAM_HCM = [
-  {
-    id: 'TSH',
-    ten: 'Trạm Khí tượng Tân Sơn Hòa',
-    ma: 'WMO-48900',
-    khu_vuc: 'Quận Tân Bình',
-    lat: 10.7984,
-    lng: 106.6631,
-    loai: 'Trạm Bề mặt Quốc gia WMO / Hiệu chuẩn Viễn thám',
-    cam_bien: 'Landsat 8/9 Band 10 TIRS + AWS Davis Vantage Pro2',
-    do_cao: '8.5 m',
-    do_chinh_xac: '±0.4 °C (Chuẩn viễn thám)',
-    dac_diem: 'Trạm gốc kiểm chuẩn đảo nhiệt viễn thám sân bay & KCN Tân Bình'
-  },
-  {
-    id: 'TCV',
-    ten: 'Trạm Quan trắc Lõi UHI Quận 1',
-    ma: 'UHI-Q1',
-    khu_vuc: 'Quận 1',
-    lat: 10.7875,
-    lng: 106.7053,
-    loai: 'Trạm Vi khí hậu Đô thị Lõi',
-    cam_bien: 'Landsat 8/9 TIRS + Cảm biến hồng ngoại nhiệt Testo',
-    do_cao: '4.2 m',
-    do_chinh_xac: '±0.5 °C',
-    dac_diem: 'Đối chứng giữa lõi bê tông hóa cao tầng và mảng xanh công viên'
-  },
-  {
-    id: 'SHTP',
-    ten: 'Trạm Tháp Viễn thám Khu CNC',
-    ma: 'FLUX-TD',
-    khu_vuc: 'TP. Thủ Đức',
-    lat: 10.8542,
-    lng: 106.7905,
-    loai: 'Tháp Thông lượng Eddy Covariance',
-    cam_bien: 'Landsat 8/9 + MODIS/Terra + Tháp Flux Tower',
-    do_cao: '22.0 m',
-    do_chinh_xac: '±0.3 °C',
-    dac_diem: 'Đo thông lượng nhiệt bề mặt, bức xạ mặt đất và chỉ số NDVI viễn thám'
-  },
-  {
-    id: 'LMX',
-    ten: 'Trạm Nông nghiệp Lê Minh Xuân',
-    ma: 'AGR-BC',
-    khu_vuc: 'Huyện Bình Chánh',
-    lat: 10.7302,
-    lng: 106.5304,
-    loai: 'Trạm Sinh thái Nông nghiệp Tây Nam',
-    cam_bien: 'Landsat 8/9 TIRS + Cảm biến độ ẩm đất SMAP 5cm',
-    do_cao: '3.0 m',
-    do_chinh_xac: '±0.5 °C',
-    dac_diem: 'Quan trắc nhiệt độ đất canh tác, đất trống và vùng trũng Tây Nam'
-  },
-  {
-    id: 'CG',
-    ten: 'Trạm Sinh thái Rừng Cần Giờ',
-    ma: 'ECO-CG',
-    khu_vuc: 'Huyện Cần Giờ',
-    lat: 10.4208,
-    lng: 106.8702,
-    loai: 'Trạm Sinh quyển UNESCO Viễn thám',
-    cam_bien: 'Landsat 8/9 TIRS + Sentinel-3 SLSTR + Tháp khí tượng rừng',
-    do_cao: '16.0 m',
-    do_chinh_xac: '±0.4 °C',
-    dac_diem: 'Đánh giá khả năng hạ nhiệt tự nhiên của tán rừng đước ngập mặn'
-  },
-  {
-    id: 'CC',
-    ten: 'Trạm Nông nghiệp Củ Chi',
-    ma: 'AGR-CC',
-    khu_vuc: 'Huyện Củ Chi',
-    lat: 11.0005,
-    lng: 106.5204,
-    loai: 'Trạm Vi khí hậu Vùng đệm Tây Bắc',
-    cam_bien: 'Landsat 8/9 TIRS + CHIRPS Rain Gauge + AWS',
-    do_cao: '12.0 m',
-    do_chinh_xac: '±0.5 °C',
-    dac_diem: 'Theo dõi chỉ số khô hạn thực vật TVDI và nhiệt độ bề mặt đất nông thôn'
-  },
-  {
-    id: 'BT',
-    ten: 'Trạm Đô thị KCN Tân Tạo',
-    ma: 'IND-BT',
-    khu_vuc: 'Quận Bình Tân',
-    lat: 10.7501,
-    lng: 106.6002,
-    loai: 'Trạm Đảo nhiệt Công nghiệp',
-    cam_bien: 'Landsat 8/9 TIRS Band 10 + Thiết bị đo bức xạ phản xạ mái tôn',
-    do_cao: '6.5 m',
-    do_chinh_xac: '±0.6 °C',
-    dac_diem: 'Giám sát hiện tượng phản xạ gương từ mái tôn mạ kẽm gây dị thường nhiệt'
-  },
-  {
-    id: 'CTL',
-    ten: 'Trạm Cảng Cát Lái - Logistics',
-    ma: 'LOG-CTL',
-    khu_vuc: 'TP. Thủ Đức',
-    lat: 10.7603,
-    lng: 106.7904,
-    loai: 'Trạm Bề mặt Hạ tầng Logistics',
-    cam_bien: 'Landsat 8/9 TIRS + Camera nhiệt quang học ven sông',
-    do_cao: '10.0 m',
-    do_chinh_xac: '±0.5 °C',
-    dac_diem: 'Nhiệt bề mặt bãi container, mặt đường nhựa giao thông và sông Đồng Nai'
-  },
-  {
-    id: 'NB',
-    ten: 'Trạm Cửa sông Thủy văn Nhà Bè',
-    ma: 'HYD-NB',
-    khu_vuc: 'Huyện Nhà Bè',
-    lat: 10.6805,
-    lng: 106.7402,
-    loai: 'Trạm Vi khí hậu Cửa sông - Ngập triều',
-    cam_bien: 'Landsat 8/9 TIRS + Trạm đo triều ký tự động',
-    do_cao: '3.0 m',
-    do_chinh_xac: '±0.4 °C',
-    dac_diem: 'Nghiên cứu tác động làm mát của chế độ bán nhật triều sông Soài Rạp'
-  },
-  {
-    id: 'HM',
-    ten: 'Trạm Vành đai Xanh Hóc Môn',
-    ma: 'GRN-HM',
-    khu_vuc: 'Huyện Hóc Môn',
-    lat: 10.8804,
-    lng: 106.5902,
-    loai: 'Trạm Đệm Chuyển tiếp Ngoại thành',
-    cam_bien: 'Landsat 8/9 TIRS + AWS vi khí hậu',
-    do_cao: '5.5 m',
-    do_chinh_xac: '±0.5 °C',
-    dac_diem: 'Đo gradien giảm nhiệt độ từ khu vực nội thành ra vành đai xanh'
-  }
-];
-
-const getStationsWithLST = (stations, khuVucData, pointsData, curDate) => {
-  return stations.map(st => {
-    let matchedLST = 34.5;
-    let matchedNDVI = 0.35;
-    let matchedTVDI = 0.55;
-    let rain = 15;
-    let humidity = 68;
-
-    if (khuVucData && khuVucData.length > 0) {
-      const cleanDistrict = st.khu_vuc.replace('Quận ', '').replace('Huyện ', '').replace('TP. ', '').trim();
-      const found = khuVucData.find(k => k.ten_khu_vuc && k.ten_khu_vuc.includes(cleanDistrict));
-      if (found) {
-        matchedLST = Number(found.gia_tri_lst) || 34.5;
-        matchedNDVI = Number(found.ndvi) || 0.35;
-        matchedTVDI = Number(found.tvdi) || 0.55;
-      }
-    }
-
-    if (st.id === 'TSH') matchedLST = Math.round((matchedLST + 1.2) * 10) / 10;
-    if (st.id === 'CG') { matchedLST = Math.round((matchedLST - 2.8) * 10) / 10; matchedNDVI = 0.76; matchedTVDI = 0.28; }
-    if (st.id === 'BT') matchedLST = Math.round((matchedLST + 1.8) * 10) / 10;
-    if (st.id === 'TCV') { matchedLST = Math.round((matchedLST + 0.6) * 10) / 10; matchedNDVI = 0.22; }
-    if (st.id === 'CC') { matchedLST = Math.round((matchedLST - 1.1) * 10) / 10; matchedNDVI = 0.58; }
-
-    return {
-      ...st,
-      date: curDate || '2025-12-01',
-      lst: matchedLST,
-      ndvi: matchedNDVI,
-      tvdi: matchedTVDI,
-      rain,
-      humidity
-    };
-  });
-};
-
 export default function App({ initialTab = 'gis', onHome, currentUser, setCurrentUser }) {
   const [activeTab, setActiveTab] = useState(initialTab); // 'gis' | 'training' | 'comparison' | 'datasets'
   const [selectedIndicator, setSelectedIndicator] = useState('LST'); // 'LST' | 'NDVI' | 'TVDI'
@@ -503,9 +313,8 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
   const [khuVucList, setKhuVucList] = useState([]);
   const [timeline, setTimeline] = useState([]);
   const [selectedDateIdx, setSelectedDateIdx] = useState(0);
-  const currentDateInfo = timeline[selectedDateIdx] || {};
+  const currentDateInfo = useMemo(() => timeline[selectedDateIdx] || {}, [timeline, selectedDateIdx]);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [lstPoints, setLstPoints] = useState([]);
   const [khuVucLst, setKhuVucLst] = useState([]);
   const [forecastPoints, setForecastPoints] = useState([]);
   const [selectedPoint, setSelectedPoint] = useState(null);
@@ -513,15 +322,19 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
   const [districtSearchText, setDistrictSearchText] = useState('');
 
   // Layers Toggles (Ưu tiên hiển thị bản đồ phân vùng LST 167 xã/phường sau sáp nhập)
-  const [showObservation, setShowObservation] = useState(false);
-  const [stationMode, setStationMode] = useState('KEY'); // 'KEY' = 10 trạm trọng điểm | 'ALL' = 168 điểm lưới Landsat
-  const [stationDrawerOpen, setStationDrawerOpen] = useState(false);
   const [showForecast, setShowForecast] = useState(false);
   const [showDistricts, setShowDistricts] = useState(true);
   const [showWardBorders, setShowWardBorders] = useState(true); // Bật/tắt đường ranh giới phường/xã (khi tắt: lấy LST/NDVI TB toàn thành phố, map thấy hệt)
-  const [showProvinces, setShowProvinces] = useState(false);
+  const [showProvinces] = useState(false);
   const [geoProvinces, setGeoProvinces] = useState(null);
   const [geoDistricts, setGeoDistricts] = useState(null);
+  const totalMainlandArea = useMemo(() => {
+    const features = geoDistricts?.features || [];
+    const sum = features
+      .filter(f => !f?.properties?.name?.includes('Côn Đảo'))
+      .reduce((acc, f) => acc + (Number(f?.properties?.dien_tich_km2) || 0), 0);
+    return sum > 0 ? Math.round(sum * 100) / 100 : 6612.78;
+  }, [geoDistricts]);
 
   // 3D Map, 167 Ward Panel, A4 Frame & Threshold Filter
   const [mapMode, setMapMode] = useState('2D'); // '2D' | '3D'
@@ -603,7 +416,6 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
   const [quickLoadingResearch, setQuickLoadingResearch] = useState(false);
   const [pipelineLoading, setPipelineLoading] = useState(false);
   const [pipelineReport, setPipelineReport] = useState(null);
-  const [scienceTab, setScienceTab] = useState('cloud'); // 'cloud' | 'outlier' | 'norm'
   const [simTemp, setSimTemp] = useState(35.0);
 
   // Tính toán chuỗi tiền xử lý phản hồi tức thì theo khu vực và tham số
@@ -613,10 +425,9 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
       prepMissing,
       prepOutlier,
       prepThreshold,
-      prepNorm,
-      prepTrainEndYear
+      prepNorm
     );
-  }, [prepDistrict, prepMissing, prepOutlier, prepThreshold, prepNorm, prepTrainEndYear]);
+  }, [prepDistrict, prepMissing, prepOutlier, prepThreshold, prepNorm]);
 
   // Phân quyền thực tế: Chỉ tài khoản đã đăng nhập có vai_tro === 'ADMIN' mới có quyền Admin
   const isAdmin = Boolean(currentUser && String(currentUser.vai_tro || '').trim().toUpperCase() === 'ADMIN');
@@ -629,7 +440,9 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
       if (localStorage.getItem('auth_user')) {
         localStorage.removeItem('auth_token');
         localStorage.removeItem('auth_user');
-        if (setCurrentUser) setCurrentUser(null);
+        queueMicrotask(() => {
+          if (setCurrentUser) setCurrentUser(null);
+        });
       }
       return;
     }
@@ -651,12 +464,12 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
         }
       })
       .catch(() => { });
-  }, []);
+  }, [setCurrentUser]);
 
   // Người dùng thường không được phép truy cập vào mục nạp dữ liệu hay huấn luyện AI
   useEffect(() => {
     if (!isAdmin && (activeTab === 'datasets' || activeTab === 'training')) {
-      setActiveTab('gis');
+      queueMicrotask(() => setActiveTab('gis'));
     }
   }, [isAdmin, activeTab]);
 
@@ -712,28 +525,6 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
     });
   };
 
-  const handleFlyToStation = (st) => {
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.flyTo([st.lat, st.lng], 13.5, { duration: 1.0 });
-    }
-    setSelectedDistrict(null);
-    setSelectedPoint({
-      type: `Trạm Quan Trắc Viễn Thám (${st.ma})`,
-      name: st.ten,
-      code: st.ma,
-      date: st.date,
-      lst: st.lst,
-      ndvi: st.ndvi,
-      tvdi: st.tvdi,
-      rain: st.rain,
-      humidity: st.humidity,
-      sensor: st.cam_bien,
-      note: st.dac_diem,
-      lat: st.lat,
-      lng: st.lng
-    });
-  };
-
   const getAuthHeaders = () => {
     const token = localStorage.getItem('auth_token');
     if (!token || token === 'null' || token === 'undefined') return {};
@@ -771,6 +562,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
   const districtLayersMapRef = useRef({});
   const provinceLayerRef = useRef(null);
   const timerRef = useRef(null);
+  const hasFitBoundsRef = useRef(false);
 
   // Load real administrative boundaries (static GeoJSON in /public/geo)
   useEffect(() => {
@@ -809,7 +601,11 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
     fetch(`${API_BASE}/khu-vuc`)
       .then(r => r.json())
-      .then(d => setKhuVucList(d.filter(k => k.ten_khu_vuc && !k.ten_khu_vuc.includes('Côn Đảo'))))
+      .then(d => setKhuVucList(
+        Array.isArray(d)
+          ? d.filter(k => k.ten_khu_vuc && k.loai_khu_vuc !== 'THANH_PHO' && !k.ten_khu_vuc.includes('Côn Đảo'))
+          : []
+      ))
       .catch(console.error);
 
     fetch(`${API_BASE}/lst-data/timeline?include_forecast=true`)
@@ -818,7 +614,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
         if (Array.isArray(d)) {
           setAllTimeline(d);
           const obsOnly = d.filter(item => !item.is_forecast);
-          const activeList = showForecast ? d : (obsOnly.length > 0 ? obsOnly : d);
+          const activeList = obsOnly.length > 0 ? obsOnly : d;
           setTimeline(activeList);
           if (activeList.length > 0) {
             setSelectedDateIdx(activeList.length - 1);
@@ -857,12 +653,6 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
       .then(r => r.json())
       .then(data => setKhuVucLst(Array.isArray(data) ? data.filter(k => k.ten_khu_vuc && !k.ten_khu_vuc.includes('Côn Đảo')) : []))
       .catch(console.error);
-
-    // 2. Điểm trạm đo quan trắc viễn thám
-    fetch(`${API_BASE}/lst-data?thoi_gian=${curDate}`)
-      .then(r => r.json())
-      .then(pts => setLstPoints(pts))
-      .catch(console.error);
   }, [selectedDateIdx, timeline]);
 
   // Đồng bộ timeline khi bật/tắt checkbox Dự báo Tương lai
@@ -870,24 +660,29 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
     if (!allTimeline || allTimeline.length === 0) return;
     const obsOnly = allTimeline.filter(item => !item.is_forecast);
     const nextList = showForecast ? allTimeline : (obsOnly.length > 0 ? obsOnly : allTimeline);
-    setTimeline(nextList);
-    setSelectedDateIdx(prev => {
-      const curDate = timeline[prev]?.thoi_gian;
-      if (showForecast) {
-        const firstFc = nextList.findIndex(x => x.is_forecast);
-        if (firstFc >= 0 && (!curDate || !nextList[prev]?.is_forecast)) {
-          return firstFc;
-        }
-      }
-      if (curDate) {
-        const sameIdx = nextList.findIndex(x => x.thoi_gian === curDate);
-        if (sameIdx >= 0) return sameIdx;
-      }
-      return Math.max(0, nextList.length - 1);
+    queueMicrotask(() => {
+      setTimeline(prevTl => {
+        const prevIdx = Math.min(selectedDateIdx, Math.max(0, prevTl.length - 1));
+        const curDate = prevTl[prevIdx]?.thoi_gian;
+        setSelectedDateIdx(() => {
+          if (showForecast) {
+            const firstFc = nextList.findIndex(x => x.is_forecast);
+            if (firstFc >= 0 && (!curDate || !nextList.some(x => x.thoi_gian === curDate && x.is_forecast))) {
+              return firstFc;
+            }
+          }
+          if (curDate) {
+            const sameIdx = nextList.findIndex(x => x.thoi_gian === curDate);
+            if (sameIdx >= 0) return sameIdx;
+          }
+          return Math.max(0, nextList.length - 1);
+        });
+        return nextList;
+      });
     });
-  }, [showForecast, allTimeline]);
+  }, [showForecast, allTimeline, selectedDateIdx]);
 
-  const loadStatsData = (monthOverride) => {
+  const loadStatsData = useCallback((monthOverride) => {
     setStatsLoading(true);
     const m = monthOverride || statsMonth || (timeline[selectedDateIdx]?.thoi_gian?.substring(0, 7)) || '2025-12';
     const params = new URLSearchParams({
@@ -911,9 +706,9 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
       .finally(() => {
         setStatsLoading(false);
       });
-  };
+  }, [statsIndicator, statsMonth, statsSource, statsThreshold, statsCondition, selectedDateIdx, timeline]);
 
-  const loadTimeseriesData = (yearOverride) => {
+  const loadTimeseriesData = useCallback((yearOverride) => {
     setTsLoading(true);
     const params = new URLSearchParams({
       thang: tsMonth,
@@ -935,7 +730,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
       .finally(() => {
         setTsLoading(false);
       });
-  };
+  }, [tsWardId, tsMonth, tsRankingOrder, forecastTargetYear]);
 
   // Chạy mô hình AI dự báo tương lai đến targetYear (2026..2030) và cập nhật Bản đồ + Biểu đồ + Thống kê
   const handleRunFutureForecast = async (yearOverride, modelOverride, options = {}) => {
@@ -1008,7 +803,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
             const simData = await simRes.json();
             setSimResult(simData);
           }
-        } catch (e) { }
+        } catch { /* ignore scenario sync errors */ }
       }
 
       // 3. Cập nhật dữ liệu Biểu đồ Chuỗi thời gian
@@ -1040,14 +835,14 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
   // Fetch dữ liệu Thống kê khu vực (Tab: statistics)
   useEffect(() => {
     if (activeTab !== 'statistics') return;
-    loadStatsData();
-  }, [activeTab, statsIndicator, statsMonth, statsSource, statsThreshold, statsCondition, selectedDateIdx, timeline]);
+    queueMicrotask(() => loadStatsData());
+  }, [activeTab, loadStatsData]);
 
   // Fetch dữ liệu Chuỗi thời gian (Tab: timeseries)
   useEffect(() => {
     if (activeTab !== 'timeseries') return;
-    loadTimeseriesData();
-  }, [activeTab, tsWardId, tsMonth, tsRankingOrder]);
+    queueMicrotask(() => loadTimeseriesData());
+  }, [activeTab, loadTimeseriesData]);
 
   // Handle Play/Pause Timeline Slider
   useEffect(() => {
@@ -1256,7 +1051,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
               id: 1,
               ten_khu_vuc: 'Toàn TP. Hồ Chí Minh',
               loai_khu_vuc: 'Thành phố trực thuộc TW',
-              dien_tich_km2: 2095,
+              dien_tich_km2: totalMainlandArea,
               current_lst: avgLst.toFixed(1),
               current_ndvi: avgNdvi.toFixed(3),
               current_tvdi: 0.55,
@@ -1340,7 +1135,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
     districtLayerRef.current.addLayer(layer);
 
     // Tự động căn chỉnh bản đồ vừa vặn với vùng đô thị TP.HCM sau sáp nhập (bỏ qua huyện Côn Đảo ở xa ngoài biển để không bị kéo xa)
-    if (!mapInstanceRef.current._hasFitBounds && layer.getLayers().length > 0) {
+    if (!hasFitBoundsRef.current && layer.getLayers().length > 0) {
       const mainlandLayers = layer.getLayers().filter(l => l.feature?.properties?.name !== 'Côn Đảo');
       if (mainlandLayers.length > 0) {
         const group = L.featureGroup(mainlandLayers);
@@ -1349,10 +1144,10 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
           paddingBottomRight: [390, 80], // chừa khoảng trống cho panel bên phải và timeline dưới
           maxZoom: 12
         });
-        mapInstanceRef.current._hasFitBounds = true;
+        hasFitBoundsRef.current = true;
       }
     }
-  }, [geoDistricts, khuVucLst, selectedIndicator, showDistricts, showWardBorders, activeTab, thresholdFilter, currentDateInfo]);
+  }, [geoDistricts, khuVucLst, selectedIndicator, showDistricts, showWardBorders, activeTab, thresholdFilter, currentDateInfo, totalMainlandArea]);
 
   // Hàm chọn Phường/Xã từ Select/Search: zoom tới ranh giới và mở popup chi tiết
   const handleSelectWard = (wardId) => {
@@ -1408,145 +1203,12 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
       .catch(console.error);
   };
 
-  // Update Observation & Forecast Markers on Map
+  // Update Forecast Markers on Map
   useEffect(() => {
     if (!mapInstanceRef.current || !markersLayerRef.current) return;
     markersLayerRef.current.clearLayers();
 
-    // 1. Observations (Đã tắt điểm quan trắc theo yêu cầu)
-    if (false) {
-      const activeStations = stationMode === 'KEY'
-        ? getStationsWithLST(TRAM_VIEN_THAM_HCM, khuVucLst, lstPoints, timeline[selectedDateIdx]?.thoi_gian)
-        : lstPoints.map((p, idx) => ({
-          id: `LST-GRID-${idx + 1}`,
-          ten: `Điểm Lưới Landsat #${idx + 1}`,
-          ma: `GRID-${p.ma_lst || idx + 1}`,
-          khu_vuc: 'Toạ độ Lưới Landsat',
-          lat: p.vi_do,
-          lng: p.kinh_do,
-          loai: 'Điểm Lưới Chu kỳ 16 ngày',
-          cam_bien: 'Landsat 8/9 Band 10 TIRS',
-          do_cao: 'Vệ tinh 705 km',
-          do_chinh_xac: 'Pixel 30m x 30m',
-          dac_diem: 'Quan trắc chuỗi thời gian GEE Landsat 8/9',
-          date: p.thoi_gian,
-          lst: Math.round(p.gia_tri_lst * 10) / 10,
-          ndvi: p.ndvi !== null && p.ndvi !== undefined ? Math.round(p.ndvi * 1000) / 1000 : 0.35,
-          tvdi: 0.55,
-          rain: p.luong_mua,
-          humidity: p.do_am_dat
-        }));
-
-      activeStations.forEach(st => {
-        const color = getLSTColor(st.lst);
-        const isKey = stationMode === 'KEY';
-
-        const html = `
-          <div class="station-radar-marker" style="${isKey ? '' : 'transform: scale(0.72);'}">
-            <div class="station-radar-pulse" style="background: ${color};"></div>
-            <div class="station-radar-pill" style="background: rgba(15, 23, 42, 0.88); border-color: ${color}; box-shadow: 0 0 10px ${color};">
-              <span style="font-size: 11px;">📡</span>
-              <span style="color: ${color}; font-weight: 800;">${st.lst}°C</span>
-              ${isKey ? `<span style="font-size: 9.5px; opacity: 0.85; margin-left: 2px;">${st.id}</span>` : ''}
-            </div>
-          </div>
-        `;
-
-        const icon = L.divIcon({
-          className: 'station-radar-icon',
-          html: html,
-          iconSize: isKey ? [90, 32] : [60, 26],
-          iconAnchor: isKey ? [45, 16] : [30, 13]
-        });
-
-        const marker = L.marker([st.lat, st.lng], { icon, zIndexOffset: isKey ? 1000 : 500 });
-
-        // Tooltip khi hover
-        marker.bindTooltip(`
-          <div style="font-family: system-ui; font-size: 11.5px; line-height: 1.45; color: #f8fafc; padding: 2px 4px;">
-            <div style="display: flex; align-items: center; gap: 5px; font-weight: 700; color: #38bdf8;">
-              <span>📡</span> ${st.ten}
-            </div>
-            <div style="font-size: 10.5px; color: #94a3b8;">Mã: ${st.ma} · ${st.khu_vuc}</div>
-            <div style="margin-top: 4px; display: flex; gap: 8px; font-weight: 600;">
-              <span>LST: <b style="color: ${color}">${st.lst} °C</b></span>
-              <span>NDVI: <b style="color: #10b981">${st.ndvi}</b></span>
-            </div>
-            <div style="font-size: 10px; color: #cbd5e1; margin-top: 3px;">${st.cam_bien}</div>
-          </div>
-        `, { className: 'glass-panel', sticky: true, opacity: 0.96 });
-
-        // Popup đầy đủ khi click
-        const popupContent = `
-          <div class="station-popup-card">
-            <div class="station-popup-header">
-              <span style="font-size: 20px;">📡</span>
-              <div>
-                <h4 class="station-popup-name">${st.ten}</h4>
-                <span style="font-size: 11px; color: #94a3b8;">${st.ma} · ${st.loai}</span>
-              </div>
-            </div>
-            <div class="station-popup-grid">
-              <div class="station-popup-cell">
-                <span class="station-popup-cell-label">Nhiệt độ LST</span>
-                <span class="station-popup-cell-val" style="color: ${color};">${st.lst} °C</span>
-              </div>
-              <div class="station-popup-cell">
-                <span class="station-popup-cell-label">Chỉ số thực vật NDVI</span>
-                <span class="station-popup-cell-val" style="color: #10b981;">${st.ndvi}</span>
-              </div>
-              <div class="station-popup-cell">
-                <span class="station-popup-cell-label">Khô hạn TVDI</span>
-                <span class="station-popup-cell-val" style="color: #f59e0b;">${st.tvdi}</span>
-              </div>
-              <div class="station-popup-cell">
-                <span class="station-popup-cell-label">Độ ẩm đất</span>
-                <span class="station-popup-cell-val" style="color: #06b6d4;">${st.humidity || 68}%</span>
-              </div>
-            </div>
-            <div style="font-size: 11px; color: #cbd5e1; margin-bottom: 6px;">
-              • <b>Cảm biến:</b> ${st.cam_bien}<br/>
-              • <b>Độ cao & Vị trí:</b> ${st.do_cao} · (${st.lat.toFixed(4)}°N, ${st.lng.toFixed(4)}°E)<br/>
-              • <b>Đặc điểm:</b> ${st.dac_diem}
-            </div>
-            <div style="display: flex; justify-content: flex-end; margin-top: 8px;">
-              <span style="font-size: 10.5px; color: #38bdf8; font-style: italic;">Đã đồng bộ quan trắc ${st.date}</span>
-            </div>
-          </div>
-        `;
-
-        marker.bindPopup(popupContent, {
-          className: 'station-popup',
-          maxWidth: 320,
-          closeButton: true
-        });
-
-        // Bắt sự kiện click
-        marker.on('click', (e) => {
-          L.DomEvent.stopPropagation(e);
-          setSelectedDistrict(null);
-          setSelectedPoint({
-            type: `Trạm Quan Trắc Viễn Thám (${st.ma})`,
-            name: st.ten,
-            code: st.ma,
-            date: st.date,
-            lst: st.lst,
-            ndvi: st.ndvi,
-            tvdi: st.tvdi,
-            rain: st.rain,
-            humidity: st.humidity,
-            sensor: st.cam_bien,
-            note: st.dac_diem,
-            lat: st.lat,
-            lng: st.lng
-          });
-        });
-
-        markersLayerRef.current.addLayer(marker);
-      });
-    }
-
-    // 2. AI Forecasts (hiển thị điểm dự báo theo tháng đang chọn hoặc 12 điểm đại diện)
+    // AI Forecasts (hiển thị điểm dự báo theo tháng đang chọn hoặc 16 điểm đại diện)
     if (showForecast && forecastPoints.length > 0) {
       const targetDate = timeline[selectedDateIdx]?.thoi_gian;
       const matched = targetDate ? forecastPoints.filter(fp => fp.thoi_gian_du_bao === targetDate) : [];
@@ -1580,7 +1242,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
         markersLayerRef.current.addLayer(marker);
       });
     }
-  }, [lstPoints, khuVucLst, forecastPoints, showObservation, stationMode, showForecast, selectedDateIdx, timeline]);
+  }, [forecastPoints, showForecast, selectedDateIdx, timeline]);
 
   // Execute AI Training (Yêu cầu quyền ADMIN)
   const handleStartTraining = async () => {
@@ -2092,7 +1754,6 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                 selectedWard={selectedDistrict}
                 onSelectWard={(w) => handleSelectWard(w.id || w.ma_khu_vuc)}
                 thresholdFilter={thresholdFilter}
-                currentDate={currentDateInfo.thoi_gian}
                 showBorders={showWardBorders}
                 currentDateInfo={currentDateInfo}
                 resetViewTrigger={reset3dTrigger}
@@ -2578,7 +2239,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                   {selectedPoint.name && (
                     <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
                       <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Tên trạm:</span>
-                      <span style={{ fontWeight: 700, fontSize: '14px', color: '#f8fafc' }}>{selectedPoint.name}</span>
+                      <span style={{ fontWeight: 700, fontSize: '14px', color: '#0f172a' }}>{selectedPoint.name}</span>
                     </div>
                   )}
                   <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
@@ -3670,8 +3331,8 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                 </div>
 
                 {/* Footer Chú thích */}
-                <div style={{ padding: '10px 20px', borderTop: '1px solid #e2e8f0', background: '#f8fafc', fontSize: '13px', color: '#64748b', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>Dữ liệu tính toán từ 167 phường/xã TP.HCM. Bấm tiêu đề cột để sắp xếp.</span>
+                <div style={{ padding: '10px 20px', borderTop: '1px solid #e2e8f0', background: '#f8fafc', fontSize: '13px', color: '#64748b', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                  <span>Dữ liệu tổng hợp 167 phường/xã đất liền (không tính Côn Đảo). Khi phường có 1 giá trị tổng hợp/tháng: MIN = MAX = TB, Độ lệch = 0.0.</span>
                   <span style={{ fontWeight: 600, color: '#0891b2' }}>
                     Hiển thị: {getFilteredStatsItems().length} / 167 phường/xã {statsCondition !== 'ALL' ? `(${statsCondition === 'GTE' ? '≥' : '≤'} ${statsThreshold}${statsIndicator === 'LST' ? '°C' : ''})` : ''}
                   </span>
@@ -5296,7 +4957,6 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
         onSelectWard={(w) => handleSelectWard(w.id || w.ma_khu_vuc)}
         thresholdFilter={thresholdFilter}
         setThresholdFilter={setThresholdFilter}
-        selectedIndicator={selectedIndicator}
       />
 
       {/* Modal Khung Bản Đồ A4 Tiêu chuẩn Cartography */}
@@ -5307,6 +4967,8 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
         currentDate={currentDateInfo.thoi_gian}
         geoDistricts={geoDistricts}
         khuVucLst={khuVucLst}
+        isForecast={Boolean(currentDateInfo?.is_forecast)}
+        forecastModel={currentDateInfo?.forecast_model || forecastModelName}
       />
     </div>
   );

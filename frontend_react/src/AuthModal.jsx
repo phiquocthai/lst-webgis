@@ -13,11 +13,13 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login', onAu
   const [successMsg, setSuccessMsg] = useState('');
 
   useEffect(() => {
-    if (isOpen) {
+    if (!isOpen) return undefined;
+    const id = queueMicrotask(() => {
       setMode(initialMode || 'login');
       setError('');
       setSuccessMsg('');
-    }
+    });
+    return () => id;
   }, [initialMode, isOpen]);
 
   if (!isOpen) return null;

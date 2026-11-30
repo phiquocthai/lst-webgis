@@ -213,21 +213,22 @@ def _predict_arima(d, params):
     return pred, None, f"ARIMA{order} chỉ dự báo trung bình toàn vùng ({len(tr_s)} mốc train), gán cho mọi khu vực"
 
 
-def _predict_gcn(d, params, train_end, val_end):
+def _predict_gcn(d, params, train_end, val_end, norm="z_score"):
     try:
         from gcn_lstm_torch import train_gcn_lstm, TORCH_AVAILABLE
         if not TORCH_AVAILABLE:
             raise ImportError("torch")
     except Exception as e:  # noqa
-        raise RuntimeError("Thiếu thư viện torch. Chạy: pip install -r requirements.txt") from e
+        raise RuntimeError("Thiếu thư viện torch. Chạy: pip install torch") from e
     hp = params or {}
-    src = d.rename(columns={"date": "thoi_gian"})[["thoi_gian", "kinh_do", "vi_do", "ndvi", "luong_mua", "do_am_dat"]].copy()
+    src = d[["date", KEY, "kinh_do", "vi_do", "ndvi", "luong_mua", "do_am_dat"]].rename(columns={"date": "thoi_gian"}).copy()
     src["gia_tri_lst"] = d["label"].where(d["split"] != "test", d["lst"]).values
     res = train_gcn_lstm(
         src, train_end_date=train_end, val_end_date=val_end,
         seq_len=int(hp.get("seq_len", 4)), gcn_hidden=int(hp.get("gcn_hidden", 16)),
         lstm_hidden=int(hp.get("lstm_hidden", 32)), epochs=int(hp.get("epochs", 150)),
         lr=float(hp.get("lr", 0.01)), k_neighbors=int(hp.get("k_neighbors", 4)),
+        norm_method=norm,
     )
     return res
 
@@ -263,11 +264,11 @@ def run_experiment(
         model_label = "ARIMA"
         warnings.append("ARIMA chỉ dự báo một đường trung bình toàn vùng nên không phân biệt được các khu vực với nhau.")
     elif "LSTM" in name or "GCN" in name:
-        gcn_extra = _predict_gcn(d, hyper_params, train_end_date, val_end_date)
+        gcn_extra = _predict_gcn(d, hyper_params, train_end_date, val_end_date, norm=norm)
         pred = None
         model_label = "GCN-LSTM"
         details = (f"GCN-LSTM: {gcn_extra['num_stations']} khu vực, seq_len={gcn_extra['seq_len']}, "
-                   f"{gcn_extra['epochs_run']} epoch, best_val_loss={gcn_extra['best_val_loss']}")
+                   f"norm={gcn_extra.get('norm_method', norm)}, {gcn_extra['epochs_run']} epoch, best_val_loss={gcn_extra['best_val_loss']}")
         warnings.append("GCN-LSTM đánh giá trên cửa sổ trượt riêng nên số mẫu có thể lệch vài mốc so với hai mô hình cơ sở.")
     elif "XGB" in name:
         pred, importances, details = _predict_tabular("XGB", d, X, feats, hyper_params)
@@ -330,6 +331,30 @@ def run_experiment(
         n = len(gcn_extra["test_true"])
         idx = np.random.default_rng(SEED).choice(n, min(250, n), replace=False) if n else []
         scatter = [[round(float(gcn_extra["test_true"][i]), 2), round(float(gcn_extra["test_pred"][i]), 2)] for i in idx]
+        t_dates = gcn_extra.get("test_dates") or []
+        t_true_mat = gcn_extra.get("test_true_mat")
+        t_pred_mat = gcn_extra.get("test_pred_mat")
+        st_labels = gcn_extra.get("station_labels") or []
+        if t_dates and t_true_mat is not None and t_pred_mat is not None:
+            clim_by_date = d[d["split"] == "test"].groupby("date")["climatology"].mean()
+            clim_by_str = {pd.Timestamp(k).strftime("%Y-%m-%d"): float(v) for k, v in clim_by_date.items()}
+            series = [
+                {
+                    "date": dt_str,
+                    "actual": round(float(np.nanmean(t_true_mat[i])), 2),
+                    "pred": round(float(np.nanmean(t_pred_mat[i])), 2),
+                    "clim": round(float(clim_by_str.get(dt_str, np.nanmean(t_true_mat[i]))), 2),
+                }
+                for i, dt_str in enumerate(t_dates)
+            ]
+            area_rows = []
+            for j, lbl in enumerate(st_labels):
+                diff = np.abs(t_true_mat[:, j] - t_pred_mat[:, j])
+                valid = ~np.isnan(diff)
+                if valid.any():
+                    area_rows.append({"ma_khu_vuc": str(lbl), "mae": round(float(diff[valid].mean()), 3), "n": int(valid.sum())})
+            area_rows.sort(key=lambda x: -x["mae"])
+            per_area = area_rows[:8]
 
     top_imp = []
     if importances:

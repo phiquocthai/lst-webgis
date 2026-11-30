@@ -1,6 +1,6 @@
-import React, { useRef, useMemo } from 'react';
+import React, { useRef, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Printer, Compass, Layers, Calendar, MapPin, Globe } from 'lucide-react';
+import { X, Printer } from 'lucide-react';
 
 // 1. Thang màu chuẩn GEE cho LST (Ảnh 1)
 function getLSTColor(val) {
@@ -44,6 +44,14 @@ function getTVDIColor(val) {
   return '#ff0000';                 // Đỏ rực (>= 0.85 - Khô hạn đặc biệt gay gắt)
 }
 
+function formatDMS(deg, isLat) {
+  const abs = Math.abs(deg);
+  const d = Math.floor(abs);
+  const m = Math.round((abs - d) * 60);
+  const dir = isLat ? (deg >= 0 ? 'N' : 'S') : (deg >= 0 ? 'E' : 'W');
+  return `${d}°${String(m).padStart(2, '0')}'${dir}`;
+}
+
 export default function MapFrameModal({
   isOpen,
   onClose,
@@ -51,9 +59,11 @@ export default function MapFrameModal({
   currentDate = '2025-12-01',
   geoDistricts,
   khuVucLst = [],
-  stations = [],
+  isForecast = false,
+  forecastModel = '',
 }) {
   const printRef = useRef(null);
+  const [publishDate] = useState(() => new Date().toLocaleDateString('vi-VN'));
 
   // Tạo map tra cứu chỉ số nhanh theo ID phường/xã
   const dataMap = useMemo(() => {
@@ -64,13 +74,15 @@ export default function MapFrameModal({
     return map;
   }, [khuVucLst]);
 
-  // Tính toán khung tọa độ địa lý (Bounding Box) thực tế của TP.HCM từ GeoJSON
-  const { paths, bounds } = useMemo(() => {
-    let minLng = 106.35, maxLng = 107.03, minLat = 10.36, maxLat = 11.16;
+  // Tính toán khung tọa độ địa lý (Bounding Box) thực tế 167 phường đất liền TP.HCM (bỏ qua Côn Đảo)
+  const { paths, ticks, scaleBar } = useMemo(() => {
+    let minLng = 106.35, maxLng = 107.60, minLat = 10.35, maxLat = 11.50;
 
     if (geoDistricts && geoDistricts.features && geoDistricts.features.length > 0) {
       let bMinLng = Infinity, bMaxLng = -Infinity, bMinLat = Infinity, bMaxLat = -Infinity;
       geoDistricts.features.forEach(f => {
+        const props = f.properties || {};
+        if (props.name && props.name.includes('Côn Đảo')) return;
         const coords = f.geometry?.coordinates;
         const type = f.geometry?.type;
         const processRing = (ring) => {
@@ -99,8 +111,8 @@ export default function MapFrameModal({
 
     const midLat = (minLat + maxLat) / 2;
     const cosLat = Math.cos((midLat * Math.PI) / 180);
-    const spanLng = (maxLng - minLng) * cosLat;
-    const spanLat = maxLat - minLat;
+    const spanLng = Math.max(0.01, (maxLng - minLng) * cosLat);
+    const spanLat = Math.max(0.01, maxLat - minLat);
     const scale = Math.min(drawW / spanLng, drawH / spanLat) * 0.94;
 
     const midLng = (minLng + maxLng) / 2;
@@ -124,9 +136,9 @@ export default function MapFrameModal({
         const wardData = dataMap.get(wardId);
         let val = 33.5;
         if (wardData) {
-          if (selectedIndicator === 'LST') val = Number(wardData.gia_tri_lst || 33.5);
-          else if (selectedIndicator === 'NDVI') val = Number(wardData.ndvi || 0.35);
-          else if (selectedIndicator === 'TVDI') val = Number(wardData.tvdi || 0.55);
+          if (selectedIndicator === 'LST') val = Number(wardData.gia_tri_lst ?? 33.5);
+          else if (selectedIndicator === 'NDVI') val = Number(wardData.ndvi ?? 0.35);
+          else if (selectedIndicator === 'TVDI') val = Number(wardData.tvdi ?? 0.55);
         }
 
         let fillColor = '#00FFFF';
@@ -164,13 +176,33 @@ export default function MapFrameModal({
       });
     }
 
+    // Tính tọa độ 3 mốc viền Đông-Tây / Nam-Bắc & thanh tỷ lệ thực tế
+    const kmPerDegLat = 111.32;
+    const totalHeightKm = (drawH / scale) * kmPerDegLat;
+    const scaleTotalKm = Math.max(10, Math.round((totalHeightKm * 0.35) / 5) * 5);
+    const stepKm = scaleTotalKm / 4;
+
     return {
       paths: polygonPaths,
-      bounds: { minLng, maxLng, minLat, maxLat }
+      ticks: {
+        lngLeft: formatDMS(minLng + (maxLng - minLng) * 0.12, false),
+        lngMid: formatDMS(midLng, false),
+        lngRight: formatDMS(maxLng - (maxLng - minLng) * 0.12, false),
+        latTop: formatDMS(maxLat - (maxLat - minLat) * 0.12, true),
+        latMid: formatDMS(midLat, true),
+        latBottom: formatDMS(minLat + (maxLat - minLat) * 0.12, true),
+      },
+      scaleBar: {
+        steps: [0, stepKm, stepKm * 2, stepKm * 3, scaleTotalKm],
+        ratioText: `Tỷ lệ tham chiếu: ~1 : ${Math.round((totalHeightKm * 100000) / 17.5).toLocaleString('vi-VN')}`,
+      }
     };
   }, [geoDistricts, dataMap, selectedIndicator]);
 
   if (!isOpen) return null;
+
+  const isForecastView = Boolean(isForecast) || String(currentDate || '') >= '2026-01-01' || khuVucLst.some(w => w?.is_forecast);
+  const modelLabel = forecastModel || 'AI';
 
   const handlePrint = () => {
     window.print();
@@ -182,7 +214,10 @@ export default function MapFrameModal({
     ? 'BẢN ĐỒ CHỈ SỐ KHÔNG GIAN THỰC VẬT (NDVI) - TP. HỒ CHÍ MINH'
     : 'BẢN ĐỒ CHỈ SỐ KHÔ HẠN NHIỆT ĐỘ THỰC VẬT (TVDI) - TP. HỒ CHÍ MINH';
 
-  const subtitleText = `Phạm vi hành chính: 167 Phường/Xã | Nguồn dữ liệu: Landsat 8/9 & GEE | Thời điểm: ${currentDate}`;
+  const sourceLabel = isForecastView
+    ? `Dự báo AI (${modelLabel}) từ chuỗi GEE (2021–2025)`
+    : 'Landsat 8/9 & GEE (2021–2025)';
+  const subtitleText = `Phạm vi hành chính: 167 Phường/Xã | Nguồn dữ liệu: ${sourceLabel} | Thời điểm: ${currentDate}`;
 
   return (
     <AnimatePresence>
@@ -228,13 +263,13 @@ export default function MapFrameModal({
                 <div className="a4-map-body">
                   {/* Khung bản đồ trực quan */}
                   <div className="a4-map-canvas-wrapper">
-                    {/* Lưới tọa độ địa lý quanh viền (Tick Coordinates) */}
-                    <div className="a4-coord-tick top left">106°30'E</div>
-                    <div className="a4-coord-tick top center">106°45'E</div>
-                    <div className="a4-coord-tick top right">107°00'E</div>
-                    <div className="a4-coord-tick left top">11°10'N</div>
-                    <div className="a4-coord-tick left center">10°45'N</div>
-                    <div className="a4-coord-tick left bottom">10°30'N</div>
+                    {/* Lưới tọa độ địa lý quanh viền (Tick Coordinates) tính từ bounding box thực */}
+                    <div className="a4-coord-tick top left">{ticks.lngLeft}</div>
+                    <div className="a4-coord-tick top center">{ticks.lngMid}</div>
+                    <div className="a4-coord-tick top right">{ticks.lngRight}</div>
+                    <div className="a4-coord-tick left top">{ticks.latTop}</div>
+                    <div className="a4-coord-tick left center">{ticks.latMid}</div>
+                    <div className="a4-coord-tick left bottom">{ticks.latBottom}</div>
 
                     {/* La bàn chỉ hướng Bắc */}
                     <div className="a4-compass-box">
@@ -252,20 +287,10 @@ export default function MapFrameModal({
                           <pattern id="a4-grid" width="80" height="80" patternUnits="userSpaceOnUse">
                             <path d="M 80 0 L 0 0 0 80" fill="none" stroke="#e2e8f0" strokeWidth="0.6" strokeDasharray="4,4" />
                           </pattern>
-                          <filter id="station-shadow" x="-30%" y="-30%" width="160%" height="160%">
-                            <feDropShadow dx="0" dy="2" stdDeviation="2" floodColor="#000000" floodOpacity="0.4" />
-                          </filter>
                         </defs>
                         <rect width="100%" height="100%" fill="url(#a4-grid)" />
 
-                        {/* Mặt nước / Vịnh Gành Rái & Sông Soài Rạp */}
-                        <path
-                          d="M 500 580 Q 560 480 620 420 T 780 340 L 800 620 L 500 620 Z"
-                          fill="#e0f2fe"
-                          opacity="0.8"
-                        />
-
-                        {/* 1. Đa giác ranh giới thực tế 167 xã/phường TP.HCM */}
+                        {/* Đa giác ranh giới thực tế 167 xã/phường TP.HCM */}
                         <g id="tp-hcm-wards">
                           {paths.map((p) => (
                             <path
@@ -281,20 +306,10 @@ export default function MapFrameModal({
                             </path>
                           ))}
                         </g>
-
-                        {/* 2. Sông Sài Gòn & Sông Đồng Nai làm mềm không gian */}
-                        <path
-                          d="M 430 40 Q 450 160 480 220 T 490 320 T 520 420 T 560 520"
-                          fill="none"
-                          stroke="#38bdf8"
-                          strokeWidth="2.5"
-                          strokeLinecap="round"
-                          opacity="0.65"
-                        />
                       </svg>
                     </div>
 
-                    {/* Thước đo tỷ lệ chuẩn đồ bản */}
+                    {/* Thước đo tỷ lệ chuẩn đồ bản (tính từ tỷ lệ chiếu thực) */}
                     <div className="a4-scalebar-box">
                       <div className="scalebar-ruler">
                         <div className="scalebar-block black" />
@@ -303,13 +318,11 @@ export default function MapFrameModal({
                         <div className="scalebar-block white" />
                       </div>
                       <div className="scalebar-labels">
-                        <span>0</span>
-                        <span>5.0</span>
-                        <span>10.0</span>
-                        <span>15.0</span>
-                        <span>20.0 km</span>
+                        {scaleBar.steps.map((km, idx) => (
+                          <span key={idx}>{idx === scaleBar.steps.length - 1 ? `${km} km` : km}</span>
+                        ))}
                       </div>
-                      <div className="scalebar-ratio">Tỷ lệ: 1 : 150.000</div>
+                      <div className="scalebar-ratio">{scaleBar.ratioText}</div>
                     </div>
                   </div>
 
@@ -452,20 +465,16 @@ export default function MapFrameModal({
                         <span className="a4-meta-v">105°45', múi 3°</span>
                       </div>
                       <div className="a4-meta-row">
-                        <span className="a4-meta-k">Cảm biến viễn thám:</span>
-                        <span className="a4-meta-v">Landsat 8/9 TIRS & OLI</span>
+                        <span className="a4-meta-k">Nguồn dữ liệu:</span>
+                        <span className="a4-meta-v">{isForecastView ? `Dự báo AI (${modelLabel})` : 'Landsat 8/9 TIRS & OLI'}</span>
                       </div>
                       <div className="a4-meta-row">
                         <span className="a4-meta-k">Đơn vị hành chính:</span>
                         <span className="a4-meta-v">167 Phường/Xã TP.HCM</span>
                       </div>
                       <div className="a4-meta-row">
-                        <span className="a4-meta-k">Trạm viễn thám:</span>
-                        <span className="a4-meta-v">Lưới Landsat GEE & AWS</span>
-                      </div>
-                      <div className="a4-meta-row">
                         <span className="a4-meta-k">Nền tảng xử lý:</span>
-                        <span className="a4-meta-v">Google Earth Engine & AI</span>
+                        <span className="a4-meta-v">Google Earth Engine &amp; AI</span>
                       </div>
                       <div className="a4-meta-row">
                         <span className="a4-meta-k">Đơn vị thực hiện:</span>
@@ -478,7 +487,7 @@ export default function MapFrameModal({
                 {/* Footer bản đồ */}
                 <div className="a4-map-footer">
                   <span>Hệ thống WebGIS Dự báo Nhiệt độ Bề mặt Đất (LST) & Đảo nhiệt Đô thị TP. Hồ Chí Minh</span>
-                  <span>Ngày xuất bản: {new Date().toLocaleDateString('vi-VN')}</span>
+                  <span>Ngày xuất bản: {publishDate}</span>
                 </div>
 
               </div>
