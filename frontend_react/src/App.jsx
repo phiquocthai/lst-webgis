@@ -43,7 +43,7 @@ import { PredChart, ScatterPlot, ImportanceBars } from './TrainingViz';
 import WardListPanel from './WardListPanel';
 import MapFrameModal from './MapFrameModal';
 
-const API_BASE = '/api';
+import { API_BASE } from './config';
 
 // 46 mốc quan sát chu kỳ 16 ngày Landsat qua 2 chu kỳ năm
 const ACQUISITION_DATES = [
