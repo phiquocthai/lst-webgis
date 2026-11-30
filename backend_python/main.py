@@ -975,6 +975,45 @@ def generate_future_forecast_api(req: FutureForecastRequest):
                 template="(%s, %s, %s::date, %s, %s, 'LST', %s, 'AI_FORECAST', %s, %s::jsonb)",
                 page_size=500,
             )
+
+            # Cập nhật bảng 10: thong_ke_va_lop_ban_do cho các tháng dự báo toàn TP.HCM (ma_khu_vuc = 1)
+            cur.execute("DELETE FROM thong_ke_va_lop_ban_do WHERE loai_nguon_du_lieu = 'AI_FORECAST' AND ma_chi_so = 'LST'")
+            cur.execute("SELECT ma_khu_vuc, COALESCE(dien_tich_km2, 10.0) AS dt FROM khu_vuc WHERE ma_khu_vuc_cha = 1")
+            area_map = {row[0]: float(row[1]) for row in cur.fetchall()}
+
+            from collections import defaultdict
+            import statistics
+            by_month = defaultdict(list)
+            for r in res["records"]:
+                by_month[r["thoi_gian"]].append((r["ma_khu_vuc"], float(r["gia_tri_lst"])))
+
+            layer_rows = []
+            for dt_str, items in sorted(by_month.items()):
+                vals = [v for _, v in items]
+                v_min = round(min(vals), 2)
+                v_max = round(max(vals), 2)
+                v_avg = round(sum(vals) / len(vals), 2)
+                v_std = round(statistics.pstdev(vals), 2) if len(vals) > 1 else 0.0
+                risk_area = round(sum(area_map.get(kv, 10.0) for kv, v in items if v >= 35.5), 2)
+                warn_lvl = "NGUY_CO_CAO" if v_avg >= 36.0 else "CANH_BAO" if v_avg >= 34.0 else "BINH_THUONG"
+                layer_rows.append((
+                    1, dt_str, "LST", "AI_FORECAST", ma_training,
+                    v_min, v_max, v_avg, v_std, risk_area, warn_lvl,
+                    f"/api/khu-vuc-lst?thoi_gian={dt_str}&include_forecast=true", "GeoJSON"
+                ))
+            if layer_rows:
+                execute_values(
+                    cur,
+                    """
+                    INSERT INTO thong_ke_va_lop_ban_do
+                        (ma_khu_vuc, thoi_gian, ma_chi_so, loai_nguon_du_lieu, ma_training,
+                         gia_tri_min, gia_tri_max, gia_tri_trung_binh, do_lech_chuan,
+                         dien_tich_nguy_co_km2, muc_do_canh_bao, duong_dan_ban_do, dinh_dang_ban_do)
+                    VALUES %s
+                    """,
+                    layer_rows,
+                    template="(%s, %s::date, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                )
         conn.commit()
     except Exception as e:
         conn.rollback()
@@ -1514,30 +1553,69 @@ def run_scenario_simulation(payload: dict = Body(...)):
             "delta": delta_lst
         })
 
-    # Nếu chọn lưu vào CSDL thật (ADMIN):
+    # Nếu chọn lưu vào CSDL thật để vẽ trên biểu đồ Chuỗi thời gian:
     if save_to_db:
-        # Xóa các kịch bản cũ trong năm 2026 nếu có
-        db.query("DELETE FROM du_lieu_chi_so WHERE loai_nguon_du_lieu = 'SIMULATION'")
-        # Lấy các điểm AI_FORECAST để sao chép thành SIMULATION với giá trị LST đã điều chỉnh
-        fc_points = db.query("""
-            SELECT ma_khu_vuc, thoi_gian, vi_do, kinh_do, gia_tri, bien_phu_giai_thich, ma_training
-            FROM du_lieu_chi_so
-            WHERE ma_chi_so = 'LST' AND loai_nguon_du_lieu = 'AI_FORECAST'
-            LIMIT 500
-        """)
-        for pt in fc_points:
-            new_val = round(float(pt["gia_tri"]) + delta_lst, 2)
-            db.query(
-                """
-                INSERT INTO du_lieu_chi_so (ma_khu_vuc, thoi_gian, vi_do, kinh_do, toa_do_diem, ma_chi_so, gia_tri, loai_nguon_du_lieu, ma_training, bien_phu_giai_thich)
-                VALUES (%s, %s, %s, %s, ST_SetSRID(ST_MakePoint(%s, %s), 4326), 'LST', %s, 'SIMULATION', %s, %s)
-                """,
-                (
-                    pt["ma_khu_vuc"], pt["thoi_gian"], pt["vi_do"], pt["kinh_do"],
-                    pt["kinh_do"], pt["vi_do"], new_val, pt.get("ma_training"),
-                    json.dumps({"scenario": scenario_name, "ndvi_change_pct": ndvi_change, "water_change_pct": water_change, "delta_lst": delta_lst})
-                )
-            )
+        from psycopg2.extras import execute_values
+        reset_only = bool(payload.get("reset", False))
+        conn = db._connect()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("DELETE FROM du_lieu_chi_so WHERE loai_nguon_du_lieu = 'SIMULATION'")
+                if not reset_only:
+                    cur.execute(
+                        """
+                        SELECT ma_khu_vuc, to_char(thoi_gian, 'YYYY-MM-DD') AS tg, vi_do, kinh_do, gia_tri, ma_training
+                        FROM du_lieu_chi_so
+                        WHERE ma_dataset = 1 AND ma_chi_so = 'LST' AND loai_nguon_du_lieu = 'AI_FORECAST'
+                        ORDER BY thoi_gian ASC
+                        """
+                    )
+                    fc_points = cur.fetchall()
+                    if not fc_points:
+                        cur.execute(
+                            """
+                            SELECT ma_khu_vuc, to_char(thoi_gian, 'YYYY-MM-DD') AS tg, vi_do, kinh_do, gia_tri, ma_training
+                            FROM du_lieu_chi_so
+                            WHERE ma_dataset = 1 AND ma_chi_so = 'LST'
+                              AND loai_nguon_du_lieu IN ('GEE_ACTUAL', 'GEE_INTERPOLATED')
+                              AND thoi_gian >= '2025-01-01'::date
+                            ORDER BY thoi_gian ASC
+                            """
+                        )
+                        fc_points = cur.fetchall()
+                    sim_meta = json.dumps({
+                        "scenario": scenario_name,
+                        "ndvi_change_pct": ndvi_change,
+                        "water_change_pct": water_change,
+                        "delta_lst": delta_lst,
+                    })
+                    sim_values = [
+                        (
+                            1, pt[0], pt[1], pt[2], pt[3],
+                            round(max(18.0, min(48.0, float(pt[4]) + delta_lst)), 2),
+                            pt[5], sim_meta
+                        )
+                        for pt in fc_points
+                    ]
+                    if sim_values:
+                        execute_values(
+                            cur,
+                            """
+                            INSERT INTO du_lieu_chi_so
+                                (ma_dataset, ma_khu_vuc, thoi_gian, vi_do, kinh_do, ma_chi_so, gia_tri,
+                                 loai_nguon_du_lieu, ma_training, bien_phu_giai_thich)
+                            VALUES %s
+                            """,
+                            sim_values,
+                            template="(%s, %s, %s::date, %s, %s, 'LST', %s, 'SIMULATION', %s, %s::jsonb)",
+                            page_size=500,
+                        )
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            raise HTTPException(status_code=500, detail=f"Lỗi lưu kịch bản giả lập: {str(e)}")
+        finally:
+            conn.close()
 
     desc = ""
     if delta_lst < 0:
