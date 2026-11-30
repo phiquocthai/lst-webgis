@@ -2,140 +2,6 @@ import React, { useEffect, useRef, useState, useMemo } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
-// Danh sách 10 trạm quan trắc chuẩn GEE & AWS dự phòng khi chưa tải xong
-const DEFAULT_STATIONS = [
-  {
-    id: 'TSH',
-    ten: 'Trạm Khí tượng Tân Sơn Hòa',
-    ma: 'WMO-48900',
-    khu_vuc: 'Quận Tân Bình',
-    lat: 10.7984,
-    lng: 106.6631,
-    lst: 35.8,
-    ndvi: 0.22,
-    tvdi: 0.72,
-    cam_bien: 'Landsat 8/9 Band 10 TIRS + AWS Davis Vantage Pro2',
-    dac_diem: 'Trạm chuẩn WMO - Khu vực sân bay & đảo nhiệt Tân Bình'
-  },
-  {
-    id: 'TCV',
-    ten: 'Trạm Quan trắc Lõi UHI Quận 1',
-    ma: 'UHI-Q1',
-    khu_vuc: 'Quận 1',
-    lat: 10.7875,
-    lng: 106.7053,
-    lst: 37.2,
-    ndvi: 0.18,
-    tvdi: 0.78,
-    cam_bien: 'Landsat 8/9 TIRS + Cảm biến hồng ngoại nhiệt Testo',
-    dac_diem: 'Lõi đô thị bê tông hóa cao tầng & đối chứng công viên'
-  },
-  {
-    id: 'SHTP',
-    ten: 'Trạm Tháp Viễn thám Khu CNC',
-    ma: 'FLUX-TD',
-    khu_vuc: 'TP. Thủ Đức',
-    lat: 10.8542,
-    lng: 106.7905,
-    lst: 36.4,
-    ndvi: 0.31,
-    tvdi: 0.69,
-    cam_bien: 'Landsat 8/9 + MODIS/Terra + Eddy Covariance Tower',
-    dac_diem: 'Tháp thông lượng nhiệt bức xạ và viễn thám công nghệ cao'
-  },
-  {
-    id: 'LMX',
-    ten: 'Trạm Nông nghiệp Lê Minh Xuân',
-    ma: 'AGR-BC',
-    khu_vuc: 'Huyện Bình Chánh',
-    lat: 10.7302,
-    lng: 106.5304,
-    lst: 32.6,
-    ndvi: 0.52,
-    tvdi: 0.45,
-    cam_bien: 'Landsat 8/9 TIRS + Cảm biến độ ẩm đất SMAP 5cm',
-    dac_diem: 'Quan trắc nhiệt độ đất canh tác và vùng trũng nông nghiệp'
-  },
-  {
-    id: 'CG',
-    ten: 'Trạm Sinh thái Rừng Cần Giờ',
-    ma: 'MANGROVE-CG',
-    khu_vuc: 'Huyện Cần Giờ',
-    lat: 10.4350,
-    lng: 106.9120,
-    lst: 28.4,
-    ndvi: 0.76,
-    tvdi: 0.21,
-    cam_bien: 'Sentinel-2 Multispectral + AWS Vaisala WXT536',
-    dac_diem: 'Vùng đệm sinh thái rừng ngập mặn Cần Giờ - Mát mẻ nhất TP'
-  },
-  {
-    id: 'TD',
-    ten: 'Trạm Khí tượng ĐHQG Thủ Đức',
-    ma: 'MET-TD',
-    khu_vuc: 'TP. Thủ Đức',
-    lat: 10.8700,
-    lng: 106.8030,
-    lst: 34.1,
-    ndvi: 0.48,
-    tvdi: 0.54,
-    cam_bien: 'Landsat 8/9 + Campbell Scientific CR1000X',
-    dac_diem: 'Quan trắc vi khí hậu đồi dốc tự nhiên và hồ đá ĐHQG'
-  },
-  {
-    id: 'Q7',
-    ten: 'Trạm Đô thị Nam Sài Gòn',
-    ma: 'UHI-Q7',
-    khu_vuc: 'Quận 7',
-    lat: 10.7310,
-    lng: 106.7180,
-    lst: 35.5,
-    ndvi: 0.29,
-    tvdi: 0.68,
-    cam_bien: 'Landsat 8/9 TIRS + AWS Davis Vantage Pro2',
-    dac_diem: 'Khu đô thị mới Phú Mỹ Hưng ven sông & trục đường lớn'
-  },
-  {
-    id: 'AP',
-    ten: 'Trạm Sinh thái Ven Sông An Phú Đông',
-    ma: 'RUR-Q12',
-    khu_vuc: 'Quận 12',
-    lat: 10.8520,
-    lng: 106.6960,
-    lst: 34.8,
-    ndvi: 0.38,
-    tvdi: 0.61,
-    cam_bien: 'Landsat 8/9 TIRS + Cảm biến nhiệt ẩm bề mặt Onset HOBO',
-    dac_diem: 'Khu vực chuyển tiếp giữa bãi bồi ven sông Sài Gòn và ngoại vi'
-  },
-  {
-    id: 'CC',
-    ten: 'Trạm Nông nghiệp Củ Chi',
-    ma: 'AGR-CC',
-    khu_vuc: 'Huyện Củ Chi',
-    lat: 11.0060,
-    lng: 106.5020,
-    lst: 31.9,
-    ndvi: 0.58,
-    tvdi: 0.42,
-    cam_bien: 'Landsat 8/9 TIRS + AWS Agro-Met Station',
-    dac_diem: 'Vùng bán sơn địa gò đồi, vườn cây ăn trái và đất cao Củ Chi'
-  },
-  {
-    id: 'HM',
-    ten: 'Trạm Khí tượng Hóc Môn',
-    ma: 'SUB-HM',
-    khu_vuc: 'Huyện Hóc Môn',
-    lat: 10.8840,
-    lng: 106.5920,
-    lst: 33.7,
-    ndvi: 0.44,
-    tvdi: 0.51,
-    cam_bien: 'Landsat 8/9 TIRS + AWS Compact Weather Station',
-    dac_diem: 'Quan trắc xu hướng dịch chuyển đảo nhiệt ra khu vực vành đai 3'
-  }
-];
-
 // Hàm tính màu theo 8 thang màu chuẩn GEE từ ảnh 1, 2, 4
 function getIndicatorColorHex(val, indicator) {
   if (val === undefined || val === null || isNaN(val)) return 0x94a3b8;
@@ -180,69 +46,6 @@ function getIndicatorColorHex(val, indicator) {
   return 0x00FFFF;
 }
 
-// Tạo thẻ chữ 3D Billboard Sprite trong Three.js
-function makeTextSprite(message, opts = {}) {
-  const fontFace = opts.fontFace || 'Inter, Roboto, sans-serif';
-  const fontSize = opts.fontSize || 26;
-  const borderThickness = opts.borderThickness || 3;
-  const borderColor = opts.borderColor || '#38bdf8';
-  const backgroundColor = opts.backgroundColor || 'rgba(15, 23, 42, 0.90)';
-  const textColor = opts.textColor || '#ffffff';
-
-  const canvas = document.createElement('canvas');
-  const context = canvas.getContext('2d');
-  canvas.width = 512;
-  canvas.height = 128;
-
-  context.font = `bold ${fontSize}px ${fontFace}`;
-  const metrics = context.measureText(message);
-  const textWidth = metrics.width;
-
-  const padX = 22;
-  const padY = 12;
-  const boxW = Math.min(500, textWidth + padX * 2);
-  const boxH = fontSize + padY * 2;
-  const boxX = (canvas.width - boxW) / 2;
-  const boxY = (canvas.height - boxH) / 2;
-  const radius = 10;
-
-  context.fillStyle = backgroundColor;
-  context.strokeStyle = borderColor;
-  context.lineWidth = borderThickness;
-
-  context.beginPath();
-  context.moveTo(boxX + radius, boxY);
-  context.lineTo(boxX + boxW - radius, boxY);
-  context.quadraticCurveTo(boxX + boxW, boxY, boxX + boxW, boxY + radius);
-  context.lineTo(boxX + boxW, boxY + boxH - radius);
-  context.quadraticCurveTo(boxX + boxW, boxY + boxH, boxX + boxW - radius, boxY + boxH);
-  context.lineTo(boxX + radius, boxY + boxH);
-  context.quadraticCurveTo(boxX, boxY + boxH, boxX, boxY + boxH - radius);
-  context.lineTo(boxX, boxY + radius);
-  context.quadraticCurveTo(boxX, boxY, boxX + radius, boxY);
-  context.closePath();
-  context.fill();
-  context.stroke();
-
-  context.fillStyle = textColor;
-  context.textAlign = 'center';
-  context.textBaseline = 'middle';
-  context.fillText(message, canvas.width / 2, canvas.height / 2);
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.needsUpdate = true;
-  texture.minFilter = THREE.LinearFilter;
-
-  const spriteMaterial = new THREE.SpriteMaterial({
-    map: texture,
-    transparent: true,
-    depthTest: false,
-  });
-  const sprite = new THREE.Sprite(spriteMaterial);
-  sprite.scale.set(7.5, 1.88, 1);
-  return sprite;
-}
-
 export default function Map3DView({
   geoDistricts,
   khuVucLst = [],
@@ -252,9 +55,8 @@ export default function Map3DView({
   onSelectWard,
   thresholdFilter = null,
   currentDate = '',
-  showObservation = true, // Mặc định bật trong 3D để người dùng thấy rõ
-  showBorders = true, // Cho phép người dùng ẩn ranh giới phường/xã
-  stations = [],
+  showBorders = true, // Cho phép người dùng bật/tắt ranh giới phường/xã (khi tắt: hiển thị đồng nhất LST/NDVI TB toàn thành phố)
+  currentDateInfo = {},
 }) {
   const mountRef = useRef(null);
   const sceneRef = useRef(null);
@@ -262,10 +64,8 @@ export default function Map3DView({
   const rendererRef = useRef(null);
   const controlsRef = useRef(null);
   const meshesMapRef = useRef(new Map());
-  const stationMeshesRef = useRef([]);
   const reqAnimRef = useRef(null);
   const [tooltip, setTooltip] = useState(null);
-  const [show3DStations, setShow3DStations] = useState(true);
 
   // Tạo map tra cứu chỉ số nhanh theo ID phường/xã
   const dataLookup = useMemo(() => {
@@ -277,12 +77,6 @@ export default function Map3DView({
     });
     return map;
   }, [khuVucLst]);
-
-  // Danh sách 10 trạm chuẩn viễn thám thực tế
-  const activeStations = useMemo(() => {
-    if (stations && stations.length > 0) return stations;
-    return DEFAULT_STATIONS;
-  }, [stations]);
 
   // Kiểm tra điều kiện lọc ngưỡng
   const isMatchThreshold = (val) => {
@@ -407,10 +201,10 @@ export default function Map3DView({
     };
   }, []);
 
-  // Xây dựng các khối 3D đùn đa giác (3D Extrusion) cho 167 phường/xã và 10 Trạm Quan Trắc
+  // Xây dựng các khối 3D đùn đa giác (3D Extrusion) cho 167 phường/xã hoặc khối Toàn TP.HCM
   useEffect(() => {
     const scene = sceneRef.current;
-    if (!scene || !geoDistricts || !geoDistricts.features) return;
+    if (!scene) return;
 
     // Xóa các mesh cũ
     meshesMapRef.current.forEach(mesh => {
@@ -422,7 +216,6 @@ export default function Map3DView({
       }
     });
     meshesMapRef.current.clear();
-    stationMeshesRef.current = [];
 
     // Tọa độ tâm TP.HCM để quy đổi sang không gian cục bộ 3D
     const centerLng = 106.69;
@@ -438,18 +231,33 @@ export default function Map3DView({
     const group3D = new THREE.Group();
     group3D.name = 'wardsGroup';
 
-    // 1. Đùn đa giác 3D cho 167 Phường/Xã
+    if (!geoDistricts || !geoDistricts.features) return;
+
+    // Các thông số trung bình toàn thành phố tại thời điểm đang chọn
+    const avgLst = currentDateInfo?.avg_lst != null ? Number(currentDateInfo.avg_lst) : 35.49;
+    const avgNdvi = currentDateInfo?.avg_ndvi != null ? Number(currentDateInfo.avg_ndvi) : 0.586;
+    const avgTvdi = 0.55;
+    const maxLst = currentDateInfo?.max_lst != null ? Number(currentDateInfo.max_lst) : 41.7;
+    const minLst = currentDateInfo?.min_lst != null ? Number(currentDateInfo.min_lst) : 23.08;
+
+    // Đùn đa giác 3D cho 167 Phường/Xã (khi tắt ranh giới: lấy LST/NDVI TB toàn thành phố, đùn phẳng đồng nhất, "thấy hệt")
     geoDistricts.features.forEach(feature => {
       const props = feature.properties || {};
       const wardId = Number(props.id || props.ma);
       if (props.name && props.name.includes('Côn Đảo')) return;
 
-      const wardData = dataLookup.get(wardId);
       let metricVal = 32.0;
-      if (wardData) {
-        if (selectedIndicator === 'LST') metricVal = Number(wardData.gia_tri_lst || 32.0);
-        else if (selectedIndicator === 'NDVI') metricVal = Number(wardData.ndvi || 0.35);
-        else if (selectedIndicator === 'TVDI') metricVal = Number(wardData.tvdi || 0.55);
+      if (!showBorders) {
+        // KHI TẮT RANH GIỚI: Toàn bộ thành phố nhận cùng một giá trị trung bình
+        metricVal = selectedIndicator === 'LST' ? avgLst : selectedIndicator === 'NDVI' ? avgNdvi : avgTvdi;
+      } else {
+        // KHI BẬT RANH GIỚI: Lấy theo từng phường/xã
+        const wardData = dataLookup.get(wardId);
+        if (wardData) {
+          if (selectedIndicator === 'LST') metricVal = Number(wardData.gia_tri_lst || 32.0);
+          else if (selectedIndicator === 'NDVI') metricVal = Number(wardData.ndvi || 0.35);
+          else if (selectedIndicator === 'TVDI') metricVal = Number(wardData.tvdi || 0.55);
+        }
       }
 
       // Tính chiều cao khối 3D (Extrusion Height)
@@ -500,11 +308,11 @@ export default function Map3DView({
           }
         }
 
-        // Tạo ExtrudeGeometry 3D
+        // Tạo ExtrudeGeometry 3D: khi tắt ranh giới thì bevelEnabled = false để các khối khít liền nhau thành một bề mặt duy nhất ("thấy hệt")
         const extrudeSettings = {
           steps: 1,
           depth: extrudeHeight,
-          bevelEnabled: true,
+          bevelEnabled: showBorders,
           bevelThickness: 0.08,
           bevelSize: 0.08,
           bevelSegments: 2,
@@ -526,16 +334,21 @@ export default function Map3DView({
         mesh.receiveShadow = true;
         mesh.userData = {
           isStation: false,
-          wardId,
-          wardName: props.name || wardData?.ten_khu_vuc || `Phường ${wardId}`,
-          metricVal,
+          isWholeCity: !showBorders,
+          wardId: !showBorders ? 1 : wardId,
+          wardName: !showBorders ? 'Toàn TP. Hồ Chí Minh' : (props.name || dataLookup.get(wardId)?.ten_khu_vuc || `Phường ${wardId}`),
+          metricVal: Number(metricVal).toFixed(selectedIndicator === 'LST' ? 1 : 3),
+          avgLst: avgLst.toFixed(1),
+          avgNdvi: avgNdvi.toFixed(3),
+          maxLst: Number(maxLst).toFixed(1),
+          minLst: Number(minLst).toFixed(1),
           extrudeHeight,
           elevationPct: Math.min(100, Math.round((extrudeHeight / (4.5 * extrusionScale)) * 100)),
           originalColor: hexColor,
           isMatch,
         };
 
-        // Viền cạnh polygon sắc nét
+        // Viền cạnh polygon sắc nét (khi tắt ranh giới thì ẩn hoàn toàn)
         const edgesGeom = new THREE.EdgesGeometry(geom, 25);
         const edgesMat = new THREE.LineBasicMaterial({
           color: 0xffffff,
@@ -552,102 +365,12 @@ export default function Map3DView({
       });
     });
 
-    // 2. Thêm 10 Đài Quan Trắc Viễn Thám & Khí Tượng 3D
-    const stationGroup = new THREE.Group();
-    stationGroup.name = 'stationGroup';
-
-    if (show3DStations && activeStations.length > 0) {
-      activeStations.forEach(st => {
-        const [x, z] = projectTo3D(st.lng, st.lat);
-        const beaconHeight = 5.8;
-
-        const stationObj = {
-          isStation: true,
-          stationId: st.id,
-          stationName: st.ten,
-          stationCode: st.ma,
-          district: st.khu_vuc,
-          lst: st.lst,
-          ndvi: st.ndvi,
-          tvdi: st.tvdi,
-          sensor: st.cam_bien,
-          desc: st.dac_diem,
-        };
-
-        // a. Vòng quét radar tròn trên mặt đất (Radar Ground Ring)
-        const ringGeo = new THREE.RingGeometry(0.4, 1.4, 24);
-        const ringMat = new THREE.MeshBasicMaterial({
-          color: 0x38bdf8,
-          side: THREE.DoubleSide,
-          transparent: true,
-          opacity: 0.75,
-        });
-        const ringMesh = new THREE.Mesh(ringGeo, ringMat);
-        ringMesh.rotation.x = -Math.PI / 2;
-        ringMesh.position.set(x, 0.05, z);
-        ringMesh.userData = stationObj;
-        stationGroup.add(ringMesh);
-
-        // b. Trụ tháp viễn thám kim loại công nghệ cao (High-tech Beacon Pillar)
-        const cylGeo = new THREE.CylinderGeometry(0.22, 0.45, beaconHeight, 16);
-        const cylMat = new THREE.MeshStandardMaterial({
-          color: 0x0284c7,
-          emissive: 0x38bdf8,
-          emissiveIntensity: 0.65,
-          roughness: 0.15,
-          metalness: 0.85,
-        });
-        const cylMesh = new THREE.Mesh(cylGeo, cylMat);
-        cylMesh.position.set(x, beaconHeight / 2, z);
-        cylMesh.userData = stationObj;
-        stationGroup.add(cylMesh);
-        stationMeshesRef.current.push(cylMesh);
-
-        // c. Cột chùm sáng dọc vút lên trời (Vertical Light Beam)
-        const beamGeo = new THREE.CylinderGeometry(0.06, 0.35, 12, 12);
-        const beamMat = new THREE.MeshBasicMaterial({
-          color: 0x38bdf8,
-          transparent: true,
-          opacity: 0.32,
-          side: THREE.DoubleSide,
-        });
-        const beamMesh = new THREE.Mesh(beamGeo, beamMat);
-        beamMesh.position.set(x, beaconHeight + 5.5, z);
-        beamMesh.userData = stationObj;
-        stationGroup.add(beamMesh);
-
-        // d. Quả cầu tín hiệu neon trên đỉnh đài
-        const sphereGeo = new THREE.SphereGeometry(0.48, 16, 16);
-        const sphereColor = st.lst >= 36 ? 0xff0000 : (st.lst <= 31 ? 0x00ff00 : 0xffcc00);
-        const sphereMat = new THREE.MeshBasicMaterial({ color: sphereColor });
-        const sphereMesh = new THREE.Mesh(sphereGeo, sphereMat);
-        sphereMesh.position.set(x, beaconHeight + 0.35, z);
-        sphereMesh.userData = stationObj;
-        stationGroup.add(sphereMesh);
-        stationMeshesRef.current.push(sphereMesh);
-
-        // e. Thẻ nhãn chữ 3D Billboard Sprite hiển thị tên trạm và chỉ số
-        const valStr = selectedIndicator === 'LST' ? `${st.lst}°C` : selectedIndicator === 'NDVI' ? st.ndvi : st.tvdi;
-        const labelSprite = makeTextSprite(`📡 ${st.id} (${valStr})`, {
-          fontSize: 26,
-          backgroundColor: 'rgba(15, 23, 42, 0.92)',
-          borderColor: '#38bdf8',
-          textColor: '#ffffff',
-        });
-        labelSprite.position.set(x, beaconHeight + 1.85, z);
-        labelSprite.userData = stationObj;
-        stationGroup.add(labelSprite);
-        stationMeshesRef.current.push(labelSprite);
-      });
-    }
-
-    group3D.add(stationGroup);
     scene.add(group3D);
 
     return () => {
       scene.remove(group3D);
     };
-  }, [geoDistricts, dataLookup, selectedIndicator, extrusionScale, thresholdFilter, show3DStations, activeStations, showBorders]);
+  }, [geoDistricts, dataLookup, selectedIndicator, extrusionScale, thresholdFilter, showBorders, currentDateInfo]);
 
   // Highlight phường được chọn
   useEffect(() => {
@@ -676,34 +399,7 @@ export default function Map3DView({
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(new THREE.Vector2(mouseX, mouseY), cameraRef.current);
 
-    // 1. Kiểm tra va chạm với các đài trạm quan trắc trước
-    if (show3DStations && stationMeshesRef.current.length > 0) {
-      const stationHits = raycaster.intersectObjects(stationMeshesRef.current, false);
-      if (stationHits.length > 0) {
-        const hit = stationHits[0];
-        const data = hit.object.userData;
-        if (data && data.isStation) {
-          setTooltip({
-            x: event.clientX - rect.left,
-            y: event.clientY - rect.top,
-            isStation: true,
-            stationName: data.stationName,
-            stationCode: data.stationCode,
-            district: data.district,
-            lst: data.lst,
-            ndvi: data.ndvi,
-            tvdi: data.tvdi,
-            sensor: data.sensor,
-            desc: data.desc,
-            indicator: selectedIndicator,
-          });
-          document.body.style.cursor = 'pointer';
-          return;
-        }
-      }
-    }
-
-    // 2. Kiểm tra va chạm với các khối 3D phường/xã
+    // Kiểm tra va chạm với các khối 3D phường/xã
     const meshes = Array.from(meshesMapRef.current.values());
     const intersects = raycaster.intersectObjects(meshes, false);
 
@@ -715,8 +411,11 @@ export default function Map3DView({
           x: event.clientX - rect.left,
           y: event.clientY - rect.top,
           isStation: false,
+          isWholeCity: !!data.isWholeCity,
           wardName: data.wardName,
           val: data.metricVal,
+          avgLst: data.avgLst,
+          avgNdvi: data.avgNdvi,
           pct: data.elevationPct || 52,
           indicator: selectedIndicator,
         });
@@ -747,12 +446,24 @@ export default function Map3DView({
       const hit = intersects[0];
       const data = hit.object.userData;
       if (data && onSelectWard && data.wardId) {
-        const fullWard = dataLookup.get(data.wardId) || {
-          id: data.wardId,
-          ten_khu_vuc: data.wardName,
-          gia_tri_lst: data.metricVal,
-        };
-        onSelectWard(fullWard);
+        if (data.isWholeCity) {
+          onSelectWard({
+            id: 1,
+            ma_khu_vuc: 1,
+            ten_khu_vuc: 'Toàn TP. Hồ Chí Minh',
+            loai_khu_vuc: 'Thành phố trực thuộc TW',
+            dien_tich_km2: 2095,
+            current_lst: data.avgLst,
+            current_ndvi: data.avgNdvi,
+          });
+        } else {
+          const fullWard = dataLookup.get(data.wardId) || {
+            id: data.wardId,
+            ten_khu_vuc: data.wardName,
+            gia_tri_lst: data.metricVal,
+          };
+          onSelectWard(fullWard);
+        }
       }
     }
   };
@@ -787,30 +498,6 @@ export default function Map3DView({
       >
         <button
           type="button"
-          onClick={() => setShow3DStations(!show3DStations)}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '7px 14px',
-            borderRadius: '8px',
-            fontSize: '12px',
-            fontWeight: 700,
-            cursor: 'pointer',
-            border: show3DStations ? '1px solid #38bdf8' : '1px solid #cbd5e1',
-            background: show3DStations ? '#0f172a' : '#ffffff',
-            color: show3DStations ? '#38bdf8' : '#475569',
-            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.12)',
-            transition: 'all 0.2s ease',
-          }}
-          title="Bật/Tắt hiển thị 10 tháp quan trắc viễn thám thực địa trong không gian 3D"
-        >
-          <span>📡</span>
-          <span>{show3DStations ? '10 Trạm Quan Trắc: ĐANG BẬT' : '10 Trạm Quan Trắc: TẮT'}</span>
-        </button>
-
-        <button
-          type="button"
           onClick={handleResetCamera}
           style={{
             padding: '7px 12px',
@@ -839,60 +526,50 @@ export default function Map3DView({
             top: `${tooltip.y - 45}px`,
             pointerEvents: 'none',
             zIndex: 100,
-            minWidth: tooltip.isStation ? '260px' : '210px',
-            background: 'rgba(15, 23, 42, 0.95)',
+            minWidth: '210px',
+            background: '#ffffff',
             backdropFilter: 'blur(8px)',
-            border: '1px solid rgba(56, 189, 248, 0.4)',
+            border: '1px solid #cbd5e1',
             borderRadius: '10px',
             padding: '10px 14px',
-            color: '#ffffff',
-            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.35)',
+            color: '#000000',
+            boxShadow: '0 10px 25px -4px rgba(0, 0, 0, 0.18), 0 4px 6px -2px rgba(0, 0, 0, 0.05)',
           }}
         >
-          {tooltip.isStation ? (
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid rgba(255,255,255,0.15)', paddingBottom: '6px', marginBottom: '8px' }}>
-                <span style={{ fontWeight: 700, fontSize: '13px', color: '#38bdf8' }}>📡 {tooltip.stationName}</span>
-                <span style={{ fontSize: '10px', color: '#94a3b8', background: 'rgba(255,255,255,0.1)', padding: '1px 6px', borderRadius: '4px' }}>{tooltip.stationCode}</span>
+          <div>
+            <div className="map3d-tooltip-header" style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '5px', marginBottom: '6px' }}>
+              <span className="map3d-tooltip-name" style={{ color: '#0284c7', fontWeight: 700, fontSize: '15px' }}>{tooltip.wardName}</span>
+              <span className="map3d-tooltip-sub" style={{ color: '#000000', fontSize: '12px', fontWeight: 500, marginLeft: '6px' }}>
+                {tooltip.isWholeCity ? '(Toàn thành phố)' : '(Phường/Xã)'}
+              </span>
+            </div>
+            <div className="map3d-tooltip-body">
+              <div className="map3d-tooltip-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 0' }}>
+                <span className="map3d-tooltip-label" style={{ color: '#000000', fontWeight: 600, fontSize: '13px' }}>
+                  {tooltip.isWholeCity ? 'Nhiệt độ LST TB:' : (tooltip.indicator === 'LST' ? 'Nhiệt độ LST:' : tooltip.indicator === 'NDVI' ? 'Chỉ số NDVI:' : 'Chỉ số TVDI:')}
+                </span>
+                <span className="map3d-tooltip-val" style={{ color: '#ea580c', fontWeight: 700, fontSize: '14px' }}>
+                  {tooltip.isWholeCity ? tooltip.avgLst : tooltip.val} {tooltip.indicator === 'LST' || tooltip.isWholeCity ? '°C' : ''}
+                </span>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11px', color: '#cbd5e1' }}>
-                <div><b style={{ color: '#94a3b8' }}>Khu vực:</b> {tooltip.district}</div>
-                <div><b style={{ color: '#94a3b8' }}>Nhiệt độ LST:</b> <span style={{ color: '#f87171', fontWeight: 700 }}>{tooltip.lst} °C</span></div>
-                <div><b style={{ color: '#94a3b8' }}>Chỉ số NDVI:</b> <span style={{ color: '#4ade80', fontWeight: 600 }}>{tooltip.ndvi}</span></div>
-                <div><b style={{ color: '#94a3b8' }}>Chỉ số TVDI:</b> <span style={{ color: '#fbbf24', fontWeight: 600 }}>{tooltip.tvdi}</span></div>
-                <div style={{ fontSize: '10px', color: '#64748b', marginTop: '4px', fontStyle: 'italic' }}>
-                  {tooltip.desc}
+              {tooltip.isWholeCity && (
+                <div className="map3d-tooltip-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 0' }}>
+                  <span className="map3d-tooltip-label" style={{ color: '#000000', fontWeight: 600, fontSize: '13px' }}>Chỉ số NDVI TB:</span>
+                  <span className="map3d-tooltip-val" style={{ color: '#059669', fontWeight: 700, fontSize: '14px' }}>{tooltip.avgNdvi}</span>
                 </div>
+              )}
+              <div className="map3d-tooltip-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 0' }}>
+                <span className="map3d-tooltip-label" style={{ color: '#000000', fontWeight: 600, fontSize: '13px' }}>Độ cao khối 3D:</span>
+                <span className="map3d-tooltip-pct" style={{ color: '#059669', fontWeight: 700, fontSize: '14px' }}>{tooltip.pct}%</span>
               </div>
             </div>
-          ) : (
-            <div>
-              <div className="map3d-tooltip-header">
-                <span className="map3d-tooltip-name">{tooltip.wardName}</span>
-                <span className="map3d-tooltip-sub">(Phường/Xã)</span>
-              </div>
-              <div className="map3d-tooltip-body">
-                <div className="map3d-tooltip-row">
-                  <span className="map3d-tooltip-label">
-                    {tooltip.indicator === 'LST' ? 'Nhiệt độ LST:' : tooltip.indicator === 'NDVI' ? 'Chỉ số NDVI:' : 'Chỉ số TVDI:'}
-                  </span>
-                  <span className="map3d-tooltip-val">
-                    {tooltip.val} {tooltip.indicator === 'LST' ? '°C' : ''}
-                  </span>
-                </div>
-                <div className="map3d-tooltip-row">
-                  <span className="map3d-tooltip-label">Độ cao khối 3D:</span>
-                  <span className="map3d-tooltip-pct">{tooltip.pct}%</span>
-                </div>
-              </div>
-            </div>
-          )}
+          </div>
         </div>
       )}
 
       {/* 3D View Helper Hint */}
       <div className="map3d-hint">
-        <span>💡 Giữ chuột trái & kéo để xoay 360° | Chuột phải để di chuyển | Cuộn để phóng to/thu nhỏ | Di chuột vào Trạm / Phường để xem thông tin</span>
+        <span>💡 Giữ chuột trái & kéo để xoay 360° | Chuột phải để di chuyển | Cuộn để phóng to/thu nhỏ | Di chuột vào Phường/Xã để xem thông tin</span>
       </div>
     </div>
   );

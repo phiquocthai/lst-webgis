@@ -22,11 +22,25 @@ QUAN TRỌNG — đã sửa 2 lỗi so với bản trước:
 import numpy as np
 import pandas as pd
 from typing import Dict, Any, List, Tuple, Optional
-from sklearn.ensemble import RandomForestRegressor
-import xgboost as xgb
-from statsmodels.tsa.arima.model import ARIMA
+try:
+    from sklearn.ensemble import RandomForestRegressor
+except Exception:
+    RandomForestRegressor = None
 
-from gcn_lstm_torch import train_gcn_lstm
+try:
+    import xgboost as xgb
+except Exception:
+    xgb = None
+
+try:
+    from statsmodels.tsa.arima.model import ARIMA
+except Exception:
+    ARIMA = None
+
+try:
+    from gcn_lstm_torch import train_gcn_lstm
+except Exception:
+    train_gcn_lstm = None
 
 DEFAULT_TRAIN_END = "2023-12-31"
 DEFAULT_VAL_END = "2024-12-31"

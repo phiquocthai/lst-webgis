@@ -20,8 +20,13 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestRegressor
-from sklearn.preprocessing import MinMaxScaler, StandardScaler
+try:
+    from sklearn.ensemble import RandomForestRegressor
+    from sklearn.preprocessing import MinMaxScaler, StandardScaler
+except Exception:
+    RandomForestRegressor = None
+    MinMaxScaler = None
+    StandardScaler = None
 
 SEED = 42
 KEY = "ma_khu_vuc"

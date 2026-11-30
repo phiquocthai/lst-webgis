@@ -1,0 +1,611 @@
+PHÂN TÍCH VÀ THIẾT KẾ HỆ THỐNG
+Hệ thống WebGIS tích hợp AI dự báo nhiệt độ bề mặt đất (LST) khu vực TP.HCM
+I. TÌM HIỂU NGHIỆP VỤ
+1. Tổng quan hệ thống
+Đề tài xây dựng hệ thống WebGIS tích hợp mô hình trí tuệ nhân tạo để dự báo nhiệt độ bề mặt đất (LST – Land Surface Temperature) theo chuỗi thời gian tại khu vực đất liền TP.HCM.
+Hệ thống tiếp nhận dữ liệu chuỗi thời gian từ viễn thám (CSV/PostGIS) trong chuỗi đồ án tổng thể (GEE → LST/NDVI/TVDI → Kho dữ liệu lớn → AI dự báo → WebGIS/MobileGIS), trong đó Nhóm 3 tập trung dự báo chỉ số mục tiêu là LST (có sử dụng NDVI, TVDI và khí tượng làm biến giải thích đầu vào). Cơ sở dữ liệu PostgreSQL - PostGIS được thiết kế tổng quát để quản lý cả 3 chỉ số (LST, NDVI, TVDI), phân biệt rõ dữ liệu hiện trạng do GEE tính toán và kết quả dự báo/giả lập từ mô hình AI.
+Phạm vi dữ liệu: chuỗi LST giai đoạn 2010–2025 từ Landsat/MODIS. Dữ liệu đầu vào là dữ liệu viễn thám đã được xử lý; hệ thống không tự thu thập ảnh vệ tinh thô.
+2. Quy trình nghiệp vụ tổng quát
+Quy trình bám theo nội dung nghiên cứu: thu thập dữ liệu → tiền xử lý → xây dựng mô hình → huấn luyện → đánh giá → tạo bản đồ LST dự báo.
+Hình 1. Quy trình nghiệp vụ tổng quát
+3. Tác nhân sử dụng hệ thống
+Quản trị viên (ADMIN - Tài khoản quản lý duy nhất): Quản lý toàn bộ hệ thống, bao gồm nạp bộ dữ liệu (CSV/GEE), cấu hình tiền xử lý, chạy huấn luyện và so sánh các mô hình AI (ARIMA, Random Forest, XGBoost, GCN-LSTM), chạy dự báo/giả lập LST và xuất bản các lớp bản đồ.
+Người dùng xem bản đồ (Public Viewer - Không cần tài khoản đăng nhập): Truy cập trực tiếp giao diện WebGIS để xem bản đồ hiện trạng GEE, bản đồ dự báo AI, biểu đồ chuỗi thời gian và thống kê nhiệt độ theo từng Quận/Huyện.
+II. TÀI LIỆU ĐẶC TẢ CHUNG
+1. Quản lý dữ liệu LST
+Hệ thống tiếp nhận dữ liệu LST được ghi nhận tại nhiều thời điểm và nhiều vị trí. Mỗi bản ghi gồm:
+Thời gian: thời điểm ghi nhận LST.
+Vị trí: tọa độ X (kinh độ) và Y (vĩ độ).
+Giá trị LST: nhiệt độ bề mặt đất (°C) tại vị trí và thời điểm đó.
+Tần suất dữ liệu phụ thuộc nguồn: Landsat có chu kỳ lặp 16 ngày; MODIS có dữ liệu hằng ngày hoặc tổng hợp 8 ngày.
+Ví dụ tại vị trí X = 106.65, Y = 10.78: LST ngày 04/01 là giá trị cần dự báo; LST các ngày trước và các biến giải thích là đầu vào của mô hình.
+Ngày
+LST
+Vai trò
+01/01
+31°C
+Đầu vào
+02/01
+32°C
+Đầu vào
+03/01
+35°C
+Đầu vào
+04/01
+?
+Cần dự báo
+Kết hợp thời gian + vị trí + giá trị LST, hệ thống theo dõi được sự thay đổi nhiệt độ bề mặt đất theo cả thời gian và không gian. LST là đối tượng dự báo chính.
+2. Tiền xử lý dữ liệu
+Trước khi đưa vào mô hình, dữ liệu được xử lý theo các bước sau:
+#
+Bước
+Vấn đề và ví dụ
+Cách xử lý (gợi ý)
+1
+Kiểm tra dữ liệu thiếu
+Ô không có giá trị do mây che, lỗi cảm biến, lỗi xử lý ảnh hoặc không thu được dữ liệu.
+VD: ngày 03/01 có LST = NULL.
+Phát hiện và đánh dấu trước khi vào mô hình; 
+-loại bỏ(Xóa bản ghi thiếu LST nếu việc loại bỏ không làm mất quá nhiều dữ liệu) 
+-Nội suy: Ước tính giá trị thiếu từ các dữ liệu lân cận khi phương pháp đó phù hợp.
+2
+Kiểm tra dữ liệu nhiễu
+Giá trị bất thường (outlier).
+VD: LST = 150°C trong khi các ngày lân cận chỉ 30–35°C.
+Phát hiện bằng ngưỡng hợp lý, IQR hoặc Z-score; xử lý như dữ liệu thiếu.
+3
+Đồng bộ theo thời gian
+LST và NDVI không cùng mốc thời gian.
+VD: LST có 01/01, 08/01, 15/01; 
+Đưa về cùng mốc thời gian (nội suy hoặc tổng hợp theo kỳ).
+4
+Đồng bộ theo không gian
+Các lớp dữ liệu không cùng vị trí hoặc độ phân giải.
+VD: LST tại (106.65; 10.78), 
+Đưa về cùng hệ tọa độ, cùng khu vực và cùng lưới pixel (resample).
+5
+Chuẩn hóa
+Các biến khác thang đo.
+VD: LST = 35.
+Min-Max hoặc Z-score. Cần cho mạng nơ-ron/LSTM; Random Forest/XGBoost ít phụ thuộc.
+6
+Chia tập dữ liệu
+Chia thành huấn luyện, kiểm định, kiểm tra.
+VD (giai đoạn 2015–2025): huấn luyện 2015–2022, kiểm định 2023, kiểm tra 2024–2025.
+Chia theo thứ tự thời gian, không xáo trộn ngẫu nhiên.
+Lưu ý: nên chia tập theo thời gian trước, sau đó tham số chuẩn hóa (min, max, mean, std) chỉ tính trên tập huấn luyện để tránh rò rỉ dữ liệu (data leakage) từ tập kiểm tra.
+Kiểm tra dữ liệu thiếu 
+Giải thích :phương pháp nội suy tuyến tính (Linear Interpolation), dùng để ước tính giá trị LST bị thiếu dựa trên hai giá trị đã biết ở hai mốc thời gian gần đó.
+Kiểm tra dữ liệu nhiễu
+Phương pháp ngưỡng hợp lý
+1. Phương pháp ngưỡng hợp lý (Threshold)
+Nguyên tắc: Đặt giới hạn LST được xem là hợp lý dựa trên đơn vị, nguồn dữ liệu và khu vực nghiên cứu.
+Ví dụ, giả sử trong một bước kiểm tra sơ bộ, bạn đặt ngưỡng kiểm tra là 60°C:
+LST = 35°C → nằm trong ngưỡng, chưa cần đánh dấu.
+LST = 150°C → vượt ngưỡng 60°C, cần kiểm tra
+Ưu điểm: Dễ hiểu, dễ lập trình.
+Lưu ý: 60°C chỉ là ngưỡng minh họa, không phải giới hạn chuẩn áp dụng cho mọi dữ liệu LST.
+Ví dụ: Đồng bộ dữ liệu theo thời gian
+Giả sử bạn có dữ liệu LST tại một vị trí ở TP.HCM:
+Ngày vệ tinh quan sát
+LST
+01/01/2025
+31°C
+08/01/2025
+33°C
+15/01/2025
+32°C
+29/01/2025
+36°C
+Bạn thấy dữ liệu bị cách quãng từ ngày 15/01 đến ngày 29/01, không có bản ghi ngày 22/01.
+Vậy xử lý thế nào?
+Cách 1: Giữ nguyên các mốc quan sát thực tế
+Nếu vệ tinh không có dữ liệu ngày 22/01 thì bạn không cần bổ sung ngày đó.
+Bạn chỉ cần sắp xếp dữ liệu theo thời gian:
+01/01 → 08/01 → 15/01 → 29/01
+Đây là cách phù hợp khi mô hình dự báo dựa trên các lần quan sát LST thực tế.
+Cách 2: Tổng hợp theo tháng
+Nếu muốn phân tích LST theo tháng, bạn có thể tính trung bình các giá trị hợp lệ trong tháng 01/2025:
+3. Xây dựng và quản lý mô hình AI
+Hệ thống thử nghiệm nhiều nhóm mô hình để tìm mô hình phù hợp với chuỗi thời gian LST:
+ARIMA.
+Random Forest.
+XGBoost.
+Các mô hình học sâu cho chuỗi thời gian, tham khảo kiến trúc GCN-LSTM.
+Mỗi mô hình đi qua các bước: chọn mô hình → huấn luyện → tối ưu tham số (trên tập kiểm định) → đánh giá → dự báo. Mỗi lần huấn luyện được lưu lại cùng tham số, chỉ số đánh giá và kết quả dự báo để so sánh và chọn mô hình tốt nhất.
+4. Đánh giá mô hình
+Kết quả dự báo được đánh giá bằng 4 chỉ số trên tập kiểm tra. Ví dụ dùng chung: thực tế 30, 32, 35°C; dự báo 31, 31, 34°C.
+Chỉ số
+Ý nghĩa
+Công thức
+Ví dụ tính
+Tốt khi
+MAE
+Dự báo lệch trung bình bao nhiêu °C.
+(1/n)·Σ|yᵢ − ŷᵢ|
+1.0°C
+Càng nhỏ
+RMSE
+Như MAE nhưng phạt nặng các lần sai lớn; cho biết có dự báo nào sai rất xa không.
+√[(1/n)·Σ(yᵢ − ŷᵢ)²]
+1.0°C
+Càng nhỏ
+R²
+Mô hình giải thích được bao nhiêu phần biến động của LST.
+1 − Σ(yᵢ − ŷᵢ)² / Σ(yᵢ − ȳ)²
+0.76
+Càng gần 1
+MAPE
+Dự báo sai trung bình bao nhiêu % so với thực tế.
+(100/n)·Σ|yᵢ − ŷᵢ| / |yᵢ|
+3.1%
+Càng nhỏ
+Ghi chú: MAPE không dùng được khi giá trị thực tế bằng hoặc gần 0; R² có thể âm nếu mô hình kém hơn việc dự báo bằng giá trị trung bình.
+5. Dự báo LST
+Sau khi chọn được mô hình phù hợp (dựa trên các chỉ số đánh giá), hệ thống dùng mô hình đó để dự báo LST trong tương lai. Kết quả dự báo gồm: thời gian, khu vực, vị trí không gian và giá trị LST dự báo. Đây là đầu ra chính của hệ thống. Người dùng chọn khu vực cần dự báo (toàn TP.HCM hoặc một đơn vị hành chính) dựa trên dữ liệu ranh giới khu vực; hệ thống chỉ lấy dữ liệu LST nằm trong khu vực đó để dự báo.
+6. Trực quan hóa trên WebGIS
+Kết quả dự báo được chuyển thành các lớp bản đồ LST và hiển thị trên WebGIS. Người dùng có thể xem:
+Chọn khu vực (danh sách hoặc click trực tiếp trên bản đồ) để dự báo.
+Bản đồ LST.
+Giá trị LST theo vị trí.
+Kết quả dự báo theo thời gian.
+Xu hướng thay đổi LST.
+WebGIS là thành phần giúp trực quan hóa kết quả dự báo, hỗ trợ giám sát, cảnh báo và ra quyết định trong quản lý đô thị.
+III. XÁC ĐỊNH CÁC NHÓM DỮ LIỆU (CSDL POSTGRESQL - POSTGIS CHUNG)
+Theo đúng yêu cầu của giảng viên cho chuỗi đồ án K13, Cơ sở dữ liệu PostgreSQL - PostGIS được thiết kế tổng quát với 10 bảng chuẩn hóa nhằm đáp ứng đầy đủ các tiêu chí:1. Quản lý chung cả 3 chỉ số viễn thám: LST (Nhóm 3), NDVI (Nhóm 4), và TVDI (Nhóm 5). Riêng với Nhóm 3, NDVI và TVDI còn đóng vai trò là biến giải thích đầu vào giúp mô hình AI dự báo LST chính xác hơn.2. Phân biệt rõ ràng dữ liệu hiện trạng do Google Earth Engine (GEE) tính toán ('GEE_ACTUAL'), kết quả dự báo của mô hình AI ('AI_FORECAST') và kịch bản giả lập ('SIMULATION').3. Tối ưu hóa quản trị: Chỉ sử dụng duy nhất 1 vai trò Quản trị viên (ADMIN) để quản lý dữ liệu và vận hành AI; người xem truy cập bản đồ WebGIS công khai. Đồng thời cung cấp bảng dữ liệu tổng hợp phục vụ phân tích, thống kê.
+#
+Nhóm dữ liệu
+Tên thực thể (Tên bảng vật lý)
+Vai trò & Mục đích sử dụng
+1
+Quản trị viên
+NGUOI_DUNG (users)
+Quản lý tài khoản Quản trị viên (ADMIN) duy nhất vận hành hệ thống.
+2
+Khu vực hành chính
+KHU_VUC (spatial_regions)
+Quản lý ranh giới TP.HCM, Quận/Huyện, Phường/Xã (PostGIS MultiPolygon) phục vụ lọc không gian & thống kê.
+3
+Danh mục chỉ số
+DANH_MUC_CHI_SO (index_catalog)
+Quản lý danh mục 3 chỉ số chính (LST, NDVI, TVDI) và các ngưỡng vật lý hợp lệ.
+4
+Bộ dữ liệu nguồn
+DATASET (datasets)
+Quản lý các bộ dữ liệu CSV/GeoTIFF trích xuất từ GEE đưa vào hệ thống.
+5
+Cấu hình tiền xử lý
+TIEN_XU_LY (preprocessing_configs)
+Lưu cấu hình xử lý dữ liệu khuyết thiếu, lọc nhiễu, chuẩn hóa và mốc chia tập Train/Val/Test.
+6
+Danh mục mô hình AI
+MODEL (ai_models)
+Lưu thông tin 4 mô hình: ARIMA, Random Forest, XGBoost, GCN-LSTM.
+7
+Lần huấn luyện
+TRAINING_RUN (training_runs)
+Lưu lịch sử các lần chạy huấn luyện, chỉ số mục tiêu (LST/NDVI/TVDI) và siêu tham số.
+8
+Kết quả đánh giá
+MODEL_METRIC (model_metrics)
+Lưu 4 chỉ số đánh giá (MAE, RMSE, R², MAPE) để so sánh và chọn mô hình tốt nhất.
+9
+Dữ liệu chỉ số (Hiện trạng GEE & Dự báo AI)
+DU_LIEU_CHI_SO (environmental_index_data)
+BẢNG TRUNG TÂM: Lưu chuỗi thời gian & tọa độ không gian của cả 3 chỉ số (LST, NDVI, TVDI), phân biệt rõ nguồn GEE_ACTUAL (Hiện trạng), AI_FORECAST (Dự báo) và SIMULATION (Giả lập).
+10
+Thống kê & Lớp bản đồ WebGIS
+THONG_KE_VA_LOP_BAN_DO (region_stats_layers)
+Lưu số liệu phân tích thống kê theo khu vực (Min, Max, Mean, Std, diện tích đảo nhiệt) và đường dẫn lớp bản đồ hiển thị trên WebGIS.
+IV. XÁC ĐỊNH THỰC THỂ, THUỘC TÍNH VÀ MỐI LIÊN KẾT CHI TIẾT
+1. Thực thể NGUOI_DUNG (Bảng vật lý: users)
+Quản lý tài khoản Quản trị viên (ADMIN) duy nhất có quyền nạp dữ liệu, cấu hình tiền xử lý, huấn luyện mô hình AI và xuất bản bản đồ dự báo. Người xem thông thường truy cập trực tiếp WebGIS mà không cần tài khoản.
+Thuộc tính
+Kiểu dữ liệu (PostgreSQL)
+Ghi chú
+ma_nguoi_dung (PK)
+BIGSERIAL
+Khóa chính, tự tăng.
+ten_dang_nhap
+VARCHAR(50)
+Tên đăng nhập duy nhất (VD: 'admin').
+mat_khau_ma_hoa
+VARCHAR(255)
+Mật khẩu đã băm (bcrypt hash).
+email
+VARCHAR(100)
+Email quản trị viên (VD: admin@gmail.com).
+vai_tro
+VARCHAR(20)
+Mặc định 'ADMIN' (chỉ sử dụng 1 vai trò quản trị duy nhất).
+trang_thai
+VARCHAR(20)
+'HOAT_DONG' / 'KHOA'.
+2. Thực thể KHU_VUC (Bảng vật lý: spatial_regions)
+Quản lý ranh giới hành chính khu vực nghiên cứu (Toàn TP.HCM và các Quận/Huyện/TP. Thủ Đức) để cắt lớp bản đồ và tính toán thống kê không gian.
+Chức năng: Lưu các khu vực địa lý và ranh giới hành chính để chọn vùng cần xem bản đồ, lọc dữ liệu và thống kê.
+Bảng này nếu file shp đủ hơn thì lấy bnagr shp
+Thuộc tính
+Kiểu dữ liệu (PostgreSQL/PostGIS)
+Ghi chú
+ma_khu_vuc (PK)
+BIGSERIAL
+Khóa chính, tự tăng.
+ma_hanh_chinh
+VARCHAR(30)
+Mã định danh khu vực (VD: 'HCM', 'HCM_Q1', 'HCM_THUDUC').
+ten_khu_vuc
+VARCHAR(100)
+Tên khu vực (VD: TP. Hồ Chí Minh, Quận 1, TP. Thủ Đức).
+loai_khu_vuc
+VARCHAR(30)
+Cấp hành chính: 'THANH_PHO', 'QUAN_HUYEN', 'PHUONG_XA'.
+ma_khu_vuc_cha (FK)
+BIGINT
+Khu vực cấp trên (NULL nếu là cấp cao nhất TP.HCM).
+dien_tich_km2
+DOUBLE PRECISION
+Diện tích tự nhiên (km²) phục vụ thống kê tỷ lệ vùng nóng.
+ranh_gioi
+geometry(MultiPolygon, 4326)
+Ranh giới không gian chuẩn WGS84 (PostGIS, chỉ mục GiST).
+3. Thực thể DANH_MUC_CHI_SO (Bảng vật lý: index_catalog)
+Bảng danh mục dùng chung cho toàn bộ các nhóm để định nghĩa 3 chỉ số cốt lõi (LST, NDVI, TVDI). Nhờ bảng này, CSDL dùng chung được cho cả Đề tài 3 (LST), Đề tài 4 (NDVI) và Đề tài 5 (TVDI).
+Thuộc tính
+Kiểu dữ liệu (PostgreSQL)
+Ghi chú
+ma_chi_so (PK)
+VARCHAR(20)
+Khóa chính: 'LST', 'NDVI', 'TVDI'.
+ten_chi_so
+VARCHAR(100)
+Tên đầy đủ của chỉ số (Nhiệt độ bề mặt đất, Chỉ số thực vật, Chỉ số khô hạn).
+don_vi
+VARCHAR(20)
+Đơn vị đo: '°C' (với LST), 'Index [-1..1]' (với NDVI), 'Index [0..1]' (với TVDI).
+nguong_min_hop_le
+DOUBLE PRECISION
+Ngưỡng dưới hợp lý để kiểm tra nhiễu (VD: LST = 10°C, NDVI = -1.0, TVDI = 0.0).
+nguong_max_hop_le
+DOUBLE PRECISION
+Ngưỡng trên hợp lý để kiểm tra nhiễu (VD: LST = 65°C, NDVI = 1.0, TVDI = 1.0).
+mo_ta
+TEXT
+Mô tả ý nghĩa và nguồn tính toán từ GEE.
+4. Thực thể DATASET (Bảng vật lý: datasets)
+Quản lý thông tin các bộ dữ liệu chuỗi thời gian hoặc ảnh vệ tinh đã xử lý từ Google Earth Engine (GEE) được ADMIN nạp vào hệ thống.
+Bạn hãy tưởng tượng:
+File CSV/GeoTIFF: chứa dữ liệu LST, NDVI, TVDI thực tế.
+Bảng DATASET: lưu thông tin để hệ thống biết file đó tên gì, lấy từ đâu, chứa dữ liệu thời gian nào và nằm ở đâu.
+Thuộc tính
+Kiểu dữ liệu (PostgreSQL)
+Ghi chú
+ma_dataset (PK)
+BIGSERIAL
+Khóa chính.
+ma_nguoi_dung (FK)
+BIGINT
+ADMIN tải bộ dữ liệu lên.
+ten_dataset
+VARCHAR(150)
+Tên bộ dữ liệu (VD: Chuỗi LST-NDVI-TVDI TP.HCM 2015-2025).
+nguon_du_lieu
+VARCHAR(50)
+Landsat 8/9, Sentinel-2, hoặc MODIS (xử lý từ GEE).
+thoi_gian_bat_dau
+DATE
+Mốc thời gian đầu của bộ dữ liệu.
+thoi_gian_ket_thuc
+DATE
+Mốc thời gian cuối của bộ dữ liệu.
+duong_dan_file
+VARCHAR(255)
+Đường dẫn file CSV hoặc thư mục GeoTIFF gốc.
+ngay_tao
+TIMESTAMP
+Thời điểm nạp vào hệ thống.
+5. Thực thể TIEN_XU_LY (Bảng vật lý: preprocessing_configs)
+Lưu cấu hình tiền xử lý áp dụng cho bộ dữ liệu để đảm bảo mọi lần huấn luyện AI đều có thể kiểm chứng và tái lập.Bảng này lưu cấu hình xử lý dữ liệu trước khi đưa vào mô hình AI. 
+Ví dụ:
+Xử lý giá trị bị thiếu.
+Lọc nhiễu.
+Chuẩn hóa dữ liệu.
+Chia tập Train, Validation và Test
+Thuộc tính
+Kiểu dữ liệu (PostgreSQL)
+Ghi chú
+ma_tien_xu_ly (PK)
+BIGSERIAL
+Khóa chính.
+ma_dataset (FK)
+BIGINT
+Áp dụng trên bộ dữ liệu nào.
+cach_xu_ly_thieu
+VARCHAR(50)
+VD: 'LINEAR_INTERPOLATION' (Nội suy tuyến tính), 'DROP' (Loại bỏ).
+cach_xu_ly_nhieu
+VARCHAR(50)
+VD: 'THRESHOLD_ZSCORE' (Ngưỡng hợp lý kết hợp Z-score / IQR).
+phuong_phap_chuan_hoa
+VARCHAR(50)
+'MIN_MAX', 'Z_SCORE', hoặc 'NONE'.
+ngay_ket_thuc_train
+DATE
+Mốc kết thúc tập Huấn luyện (VD: 31/12/2022).
+ngay_ket_thuc_val
+DATE
+Mốc kết thúc tập Kiểm định (VD: 31/12/2023; phần sau đó là tập Kiểm tra).
+ngay_tao
+TIMESTAMP
+Thời gian tạo cấu hình.
+6. Thực thể MODEL (Bảng vật lý: ai_models)
+Danh mục 4 thuật toán AI được tích hợp trong hệ thống: ARIMA, Random Forest, XGBoost và GCN-LSTM.Bảng này quản lý thông tin về các thuật toán được sử dụng, chẳng hạn:
+Mô hình
+Công dụng
+ARIMA
+Dự báo chuỗi thời gian
+Random Forest
+Dự báo dựa trên nhiều cây quyết định
+XGBoost
+Mô hình học máy dạng boosting
+GCN-LSTM
+Kết hợp thông tin không gian và chuỗi thời gian
+Thuộc tính
+Kiểu dữ liệu (PostgreSQL)
+Ghi chú
+ma_model (PK)
+BIGSERIAL
+Khóa chính.
+ten_model
+VARCHAR(50)
+'ARIMA', 'Random Forest', 'XGBoost', 'GCN-LSTM'.
+loai_model
+VARCHAR(30)
+'THONG_KE' (Thống kê), 'HOC_MAY' (Machine Learning), 'HOC_SAU' (Deep Learning).
+mo_ta
+TEXT
+Mô tả đặc trưng của mô hình.
+trang_thai
+VARCHAR(20)
+'HOAT_DONG' / 'TAM_NGUNG'.
+7. Thực thể TRAINING_RUN (Bảng vật lý: training_runs)— Lịch sử huấn luyện
+Lưu thông tin chi tiết của từng phiên huấn luyện mô hình AI (do ADMIN thực hiện), có gắn mã chỉ số mục tiêu (`ma_chi_so_muc_tieu`) để biết phiên huấn luyện đó đang dự báo LST, NDVI hay TVDI.
+Bảng này lưu thông tin về mỗi lần chạy huấn luyện AI. 
+Nhom_3_LST_Hoan_Chinh_Theo_Y_Co.docx
+Ví dụ, bạn huấn luyện XGBoost ba lần với cấu hình khác nhau thì có thể có ba bản ghi huấn luyện riêng.
+Thông tin thường gồm:
+Mô hình nào được sử dụng.
+Cấu hình tiền xử lý nào được sử dụng.
+Thời gian bắt đầu và kết thúc.
+Trạng thái huấn luyện.
+Đường dẫn đến file mô hình đã huấn luyện
+Thuộc tính
+Kiểu dữ liệu (PostgreSQL)
+Ghi chú
+ma_training (PK)
+BIGSERIAL
+Khóa chính.
+ma_dataset (FK)
+BIGINT
+Bộ dữ liệu sử dụng.
+ma_tien_xu_ly (FK)
+BIGINT
+Cấu hình tiền xử lý đã áp dụng.
+ma_model (FK)
+BIGINT
+Thuật toán AI được chạy.
+ma_nguoi_dung (FK)
+BIGINT
+ADMIN kích hoạt huấn luyện.
+ma_chi_so_muc_tieu (FK)
+VARCHAR(20)
+Trỏ tới DANH_MUC_CHI_SO: 'LST' (Đề tài 3), 'NDVI' (Đề tài 4), 'TVDI' (Đề tài 5).
+tham_so
+JSONB
+Siêu tham số mô hình (VD: {"learning_rate": 0.05, "max_depth": 6, "n_estimators": 200}).
+duong_dan_model
+VARCHAR(255)
+Đường dẫn lưu file trọng số mô hình sau khi train (.pkl, .joblib, .pt).
+trang_thai
+VARCHAR(20)
+'DANG_CHAY', 'HOAN_THANH', 'LOI', 'DUOC_CHON' (Mô hình tốt nhất).
+thoi_gian_bat_dau
+TIMESTAMP
+Thời điểm bắt đầu train.
+thoi_gian_ket_thuc
+TIMESTAMP
+Thời điểm kết thúc train.
+8. Thực thể MODEL_METRIC (Bảng vật lý: model_metrics)
+Lưu kết quả đánh giá độ chính xác của từng lần huấn luyện trên tập Kiểm định (Validation) và tập Kiểm tra (Test) bằng 4 chỉ số chuẩn: MAE, RMSE, R², MAPE.
+Thuộc tính
+Kiểu dữ liệu (PostgreSQL)
+Ghi chú
+ma_metric (PK)
+BIGSERIAL
+Khóa chính.
+ma_training (FK)
+BIGINT
+Thuộc lần huấn luyện nào.
+tap_danh_gia
+VARCHAR(20)
+'VALIDATION' (Kiểm định) hoặc 'TEST' (Kiểm tra).
+mae
+DOUBLE PRECISION
+Sai số tuyệt đối trung bình.
+rmse
+DOUBLE PRECISION
+Căn bậc hai sai số bình phương trung bình.
+r2
+DOUBLE PRECISION
+Hệ số xác định R².
+mape
+DOUBLE PRECISION
+Sai số phần trăm tuyệt đối trung bình (%).
+9. Thực thể DU_LIEU_CHI_SO (Bảng vật lý: environmental_index_data) - BẢNG TRUNG TÂM
+ĐÂY LÀ BẢNG QUAN TRỌNG NHẤT ĐÁP ỨNG LƯU Ý CỦA GIẢNG VIÊN:- Thay vì tách rời bảng LST_DATA và FORECAST_RESULT như thiết kế cũ, bảng này quản lý thống nhất dữ liệu theo không gian & thời gian cho CẢ 3 CHỈ SỐ (ma_chi_so = 'LST', 'NDVI', 'TVDI').- Phân biệt rõ ràng giữa dữ liệu hiện trạng do GEE tính toán và kết quả dự báo/giả lập của AI thông qua thuộc tính `loai_nguon_du_lieu` (data_source_type) và `ma_training`.- Trong Đề tài 3 (Dự báo LST), các chỉ số NDVI, TVDI, lượng mưa, độ ẩm đất cùng thời điểm được lưu kèm trong cột `bien_phu_giai_thich` (JSONB) hoặc truy vấn chéo theo cùng tọa độ & thời gian để làm đầu vào cho Random Forest / XGBoost / GCN-LSTM.
+Thuộc tính
+Kiểu dữ liệu (PostgreSQL/PostGIS)
+Giải thích chi tiết theo đúng yêu cầu của Cô
+ma_ban_ghi (PK)
+BIGSERIAL
+Khóa chính tự tăng.
+ma_dataset (FK)
+BIGINT
+Thuộc bộ dữ liệu gốc nào (Có giá trị nếu là dữ liệu GEE; NULL nếu là dự báo tương lai).
+ma_khu_vuc (FK)
+BIGINT
+Thuộc Quận/Huyện nào (trỏ tới KHU_VUC).
+thoi_gian
+DATE
+Ngày quan sát thực tế (GEE) hoặc Ngày mục tiêu dự báo (AI).
+vi_do / kinh_do
+DOUBLE PRECISION
+Tọa độ Vĩ độ (Y) và Kinh độ (X).
+toa_do_diem (geom)
+geometry(Point, 4326)
+Cột hình học không gian PostGIS Point(Kinh độ, Vĩ độ), có chỉ mục GiST.
+ma_chi_so (FK)
+VARCHAR(20)
+Loại chỉ số của dòng dữ liệu: 'LST', 'NDVI', hoặc 'TVDI'.
+gia_tri
+DOUBLE PRECISION
+Giá trị của chỉ số (VD: 35.2°C đối với LST; 0.38 đối với NDVI; 0.65 đối với TVDI).
+loai_nguon_du_lieu
+VARCHAR(30)
+PHÂN BIỆT NGUỒN DỮ LIỆU (Đúng yêu cầu của Cô):- 'GEE_ACTUAL': Dữ liệu hiện trạng do GEE tính toán.- 'GEE_INTERPOLATED': Dữ liệu hiện trạng đã nội suy lấp mây.- 'AI_FORECAST': Kết quả dự báo của mô hình AI.- 'SIMULATION': Kết quả chạy giả lập kịch bản (VD: tăng cây xanh NDVI thì LST giảm bao nhiêu).
+ma_training (FK)
+BIGINT
+Khóa ngoại trỏ tới TRAINING_RUN:- Bằng NULL nếu loai_nguon_du_lieu = 'GEE_ACTUAL'.- Có giá trị cụ thể nếu là 'AI_FORECAST' hoặc 'SIMULATION' (cho biết mô hình nào tạo ra kết quả dự báo này).
+bien_phu_giai_thich
+JSONB
+Lưu các biến đầu vào đi kèm tại điểm & thời điểm đó phục vụ mô hình đa biến (VD: {"ndvi": 0.25, "tvdi": 0.62, "luong_mua_mm": 0, "do_am_dat": 28, "lop_phu": "do_thi"}).
+10. Thực thể THONG_KE_VA_LOP_BAN_DO (Bảng vật lý: region_stats_layers)
+Đáp ứng yêu cầu của cô về 'các dữ liệu khác phục vụ việc phân tích, thống kê' và hiển thị bản đồ WebGIS/MobileGIS:Bảng này lưu trữ các chỉ số thống kê tổng hợp (Min, Max, Trung bình, Độ lệch chuẩn, Diện tích nguy cơ cao, Mức cảnh báo) theo từng khu vực hành chính, từng mốc thời gian, cho cả 3 chỉ số (LST, NDVI, TVDI) và cả 3 nguồn (GEE hiện trạng, AI dự báo, Giả lập), kèm theo đường dẫn lớp bản đồ (GeoTIFF/GeoJSON).
+Thuộc tính
+Kiểu dữ liệu (PostgreSQL)
+Ghi chú phục vụ phân tích thống kê & WebGIS
+ma_thong_ke_layer (PK)
+BIGSERIAL
+Khóa chính.
+ma_khu_vuc (FK)
+BIGINT
+Khu vực được thống kê & tạo bản đồ (Toàn TP.HCM hoặc từng Quận/Huyện).
+thoi_gian
+DATE
+Mốc thời gian của bản đồ và số liệu thống kê.
+ma_chi_so (FK)
+VARCHAR(20)
+Chỉ số thống kê: 'LST', 'NDVI', hoặc 'TVDI'.
+loai_nguon_du_lieu
+VARCHAR(30)
+'GEE_ACTUAL' (Hiện trạng GEE), 'AI_FORECAST' (Dự báo AI), 'SIMULATION' (Giả lập).
+ma_training (FK)
+BIGINT
+NULL nếu là hiện trạng GEE; Mã lần huấn luyện nếu là bản đồ dự báo AI.
+gia_tri_min
+DOUBLE PRECISION
+Giá trị nhỏ nhất trong khu vực.
+gia_tri_max
+DOUBLE PRECISION
+Giá trị lớn nhất trong khu vực.
+gia_tri_trung_binh
+DOUBLE PRECISION
+Giá trị trung bình toàn khu vực (dùng để vẽ biểu đồ xu hướng nhanh).
+do_lech_chuan
+DOUBLE PRECISION
+Độ lệch chuẩn phản ánh mức độ phân hóa không gian trong khu vực.
+dien_tich_nguy_co_km2
+DOUBLE PRECISION
+Diện tích (km²) vượt ngưỡng nguy hiểm (VD: diện tích có LST > 35°C tại Quận đó).
+muc_do_canh_bao
+VARCHAR(50)
+Phân loại mức độ (VD: 'Bình thường', 'Cảnh báo đảo nhiệt nhẹ', 'Nguy cơ đảo nhiệt nghiêm trọng').
+duong_dan_ban_do
+VARCHAR(255)
+Đường dẫn file lớp bản đồ (GeoTIFF / GeoJSON / Tile URL) để hiển thị trên WebGIS.
+dinh_dang_ban_do
+VARCHAR(30)
+'GeoTIFF' hoặc 'GeoJSON'.
+11. Tổng hợp mối liên kết giữa 10 thực thể
+Thực thể (1)
+Quan hệ
+Thực thể (N)
+Ý nghĩa
+NGUOI_DUNG (ADMIN)
+1 – N
+DATASET
+Quản trị viên nạp nhiều bộ dữ liệu vào hệ thống.
+NGUOI_DUNG (ADMIN)
+1 – N
+TRAINING_RUN
+Quản trị viên thực hiện nhiều lần huấn luyện mô hình.
+KHU_VUC
+1 – N
+KHU_VUC
+Khu vực cấp Thành phố chứa nhiều Quận/Huyện/Phường.
+KHU_VUC
+1 – N
+DU_LIEU_CHI_SO
+Một khu vực chứa nhiều điểm dữ liệu hiện trạng GEE và dự báo AI.
+KHU_VUC
+1 – N
+THONG_KE_VA_LOP_BAN_DO
+Một khu vực có nhiều bản ghi thống kê và lớp bản đồ theo thời gian.
+DANH_MUC_CHI_SO
+1 – N
+DU_LIEU_CHI_SO
+Một chỉ số (LST/NDVI/TVDI) có hàng nghìn bản ghi giá trị theo không gian - thời gian.
+DANH_MUC_CHI_SO
+1 – N
+TRAINING_RUN
+Một chỉ số là mục tiêu dự báo của nhiều lần huấn luyện AI.
+DANH_MUC_CHI_SO
+1 – N
+THONG_KE_VA_LOP_BAN_DO
+Một chỉ số có nhiều lớp bản đồ và thống kê khu vực.
+DATASET
+1 – N
+DU_LIEU_CHI_SO
+Một bộ dữ liệu gốc gồm nhiều bản ghi hiện trạng GEE.
+DATASET
+1 – N
+TIEN_XU_LY
+Một bộ dữ liệu có thể áp dụng nhiều cấu hình tiền xử lý.
+TIEN_XU_LY
+1 – N
+TRAINING_RUN
+Một cấu hình tiền xử lý được dùng cho nhiều lần huấn luyện.
+MODEL
+1 – N
+TRAINING_RUN
+Một thuật toán AI (ARIMA, RF, XGBoost, GCN-LSTM) được huấn luyện nhiều lần.
+TRAINING_RUN
+1 – N
+MODEL_METRIC
+Mỗi lần huấn luyện sinh ra các chỉ số đánh giá (Validation / Test).
+TRAINING_RUN
+1 – N
+DU_LIEU_CHI_SO
+Mỗi lần huấn luyện sinh ra nhiều kết quả dự báo ('AI_FORECAST') hoặc giả lập ('SIMULATION').
+TRAINING_RUN
+1 – N
+THONG_KE_VA_LOP_BAN_DO
+Mỗi lần huấn luyện tạo ra các bản ghi thống kê và lớp bản đồ dự báo cho WebGIS.
+V. TỔNG QUAN CÁC CHỨC NĂNG VÀ KIẾN TRÚC HỆ THỐNG (ĐÃ ĐỒNG BỘ 10 BẢNG)
+Hệ thống được xây dựng theo kiến trúc phân tách giữa Giao diện WebGIS (React + Leaflet), Xử lý AI & API (Python FastAPI) và Cơ sở dữ liệu không gian (PostgreSQL 16 + PostGIS) sử dụng thống nhất 10 bảng đã thiết kế ở Mục III và IV.
+Endpoint API
+Chức năng & Bảng CSDL tương ứng
+GET /api/regions
+Truy vấn danh sách Quận/Huyện TP.HCM và ranh giới GeoJSON từ bảng `spatial_regions` (KHU_VUC).
+GET /api/indices
+Lấy danh mục 3 chỉ số (LST, NDVI, TVDI) từ bảng `index_catalog` (DANH_MUC_CHI_SO).
+GET /api/data/timeseries
+Truy vấn chuỗi thời gian theo `ma_khu_vuc`, `ma_chi_so` (LST/NDVI/TVDI) và lọc theo `loai_nguon_du_lieu` ('GEE_ACTUAL', 'AI_FORECAST', 'SIMULATION') từ bảng `environmental_index_data` (DU_LIEU_CHI_SO).
+GET /api/stats/summary
+Lấy số liệu thống kê (Min, Max, Mean, diện tích đảo nhiệt) và lớp bản đồ từ bảng `region_stats_layers` (THONG_KE_VA_LOP_BAN_DO).
+POST /api/admin/train
+(Chỉ dành cho ADMIN) Kích hoạt huấn luyện mô hình AI mới, lưu vào `training_runs` và `model_metrics`.
+GET /api/models/compare
+So sánh 4 chỉ số MAE, RMSE, R², MAPE giữa ARIMA, Random Forest, XGBoost và GCN-LSTM từ bảng `model_metrics`.
+POST /api/admin/forecast
+(Chỉ dành cho ADMIN) Chạy dự báo tương lai hoặc kịch bản giả lập (thay đổi NDVI/lượng mưa để xem biến động LST) và ghi vào `environmental_index_data`.

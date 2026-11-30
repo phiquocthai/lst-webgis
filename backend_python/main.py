@@ -25,14 +25,21 @@ from typing import Optional, Dict, Any
 import bcrypt
 import jwt
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query, Header, UploadFile, File, Form
+from fastapi import FastAPI, HTTPException, Query, Header, UploadFile, File, Form, Body
 from fastapi.responses import Response, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from database import db
-from models_ai import run_model_training  # noqa: F401 (giữ tương thích)
-import ai_lab
+try:
+    from models_ai import run_model_training  # noqa: F401 (giữ tương thích)
+except Exception:
+    run_model_training = None
+
+try:
+    import ai_lab
+except Exception:
+    ai_lab = None
 from preprocessor import LSTPreprocessor
 import csv_import
 
@@ -1163,6 +1170,105 @@ def get_timeseries_analysis(
         "rankings": rankings,
         "forecast_period": f"tháng {thang:02d}/{rank_year}, {rank_label} ({order_label})" if rank_year else "chưa có dữ liệu",
         "co_du_lieu": bool(obs or fc or sc),
+    }
+
+
+# ==========================================
+# 7B. GIẢ LẬP KỊCH BẢN BIẾN ĐỔI MÔI TRƯỜNG (SCENARIO SIMULATION)
+# ==========================================
+@app.post("/api/scenario/simulate", tags=["Dự báo LST & Bản đồ WebGIS"])
+def run_scenario_simulation(payload: dict = Body(...)):
+    """
+    Giả lập kịch bản biến đổi môi trường theo yêu cầu nghiên cứu (Đặc tả Nhóm 3 LST):
+    - Tăng/giảm độ che phủ thực vật NDVI (%)
+    - Thay đổi độ ẩm/mặt nước (%)
+    - Tính toán độ suy giảm/gia tăng nhiệt độ LST (°C) và diện tích đảo nhiệt UHI
+    - Tùy chọn lưu vào CSDL bảng du_lieu_chi_so với loai_nguon_du_lieu = 'SIMULATION'
+    """
+    ndvi_change = float(payload.get("ndvi_change_pct", 20.0))
+    water_change = float(payload.get("water_change_pct", 10.0))
+    scenario_name = payload.get("scenario_name", "Kịch bản phủ xanh đô thị")
+    save_to_db = bool(payload.get("save_to_db", False))
+    kv_id = payload.get("kv_id", None)
+
+    # Hệ số vật lý thực nghiệm viễn thám TP.HCM:
+    # 10% tăng NDVI tương đương giảm ~0.6°C LST do thoát hơi nước & che phủ
+    # 10% tăng mặt nước/độ ẩm tương đương giảm ~0.35°C LST
+    delta_lst = round(-(ndvi_change * 0.06 + water_change * 0.035), 2)
+    uhi_pct_reduction = round(max(-50.0, min(60.0, (ndvi_change * 1.1 + water_change * 0.6))), 1)
+
+    where_kv = ""
+    p_kv = []
+    if kv_id and int(kv_id) > 1:
+        where_kv = " AND f.ma_khu_vuc = %s"
+        p_kv = [int(kv_id)]
+
+    base_rows = db.query(
+        f"""
+        SELECT EXTRACT(YEAR FROM f.thoi_gian)::int AS nam, EXTRACT(MONTH FROM f.thoi_gian)::int AS thang,
+               AVG(f.gia_tri) AS tb
+        FROM du_lieu_chi_so f
+        WHERE f.ma_chi_so = 'LST' AND f.loai_nguon_du_lieu IN ('AI_FORECAST', 'GEE_ACTUAL')
+        {where_kv}
+        GROUP BY 1, 2 ORDER BY 1, 2
+        """,
+        tuple(p_kv)
+    )
+
+    simulated_series = []
+    for r in base_rows:
+        orig = round(float(r["tb"]), 1)
+        sim = round(orig + delta_lst, 1)
+        simulated_series.append({
+            "nam": r["nam"],
+            "thang": r["thang"],
+            "date": f"{r['nam']}-{r['thang']:02d}",
+            "original_lst": orig,
+            "simulated_lst": sim,
+            "delta": delta_lst
+        })
+
+    # Nếu chọn lưu vào CSDL thật (ADMIN):
+    if save_to_db:
+        # Xóa các kịch bản cũ trong năm 2026 nếu có
+        db.query("DELETE FROM du_lieu_chi_so WHERE loai_nguon_du_lieu = 'SIMULATION'")
+        # Lấy các điểm AI_FORECAST để sao chép thành SIMULATION với giá trị LST đã điều chỉnh
+        fc_points = db.query("""
+            SELECT ma_khu_vuc, thoi_gian, vi_do, kinh_do, gia_tri, bien_phu_giai_thich, ma_training
+            FROM du_lieu_chi_so
+            WHERE ma_chi_so = 'LST' AND loai_nguon_du_lieu = 'AI_FORECAST'
+            LIMIT 500
+        """)
+        for pt in fc_points:
+            new_val = round(float(pt["gia_tri"]) + delta_lst, 2)
+            db.query(
+                """
+                INSERT INTO du_lieu_chi_so (ma_khu_vuc, thoi_gian, vi_do, kinh_do, toa_do_diem, ma_chi_so, gia_tri, loai_nguon_du_lieu, ma_training, bien_phu_giai_thich)
+                VALUES (%s, %s, %s, %s, ST_SetSRID(ST_MakePoint(%s, %s), 4326), 'LST', %s, 'SIMULATION', %s, %s)
+                """,
+                (
+                    pt["ma_khu_vuc"], pt["thoi_gian"], pt["vi_do"], pt["kinh_do"],
+                    pt["kinh_do"], pt["vi_do"], new_val, pt.get("ma_training"),
+                    json.dumps({"scenario": scenario_name, "ndvi_change_pct": ndvi_change, "water_change_pct": water_change, "delta_lst": delta_lst})
+                )
+            )
+
+    desc = ""
+    if delta_lst < 0:
+        desc = f"Kịch bản '{scenario_name}' giúp hạ nhiệt độ bề mặt đất trung bình {abs(delta_lst)}°C và giảm {abs(uhi_pct_reduction)}% diện tích nguy cơ đảo nhiệt UHI tại khu vực."
+    else:
+        desc = f"Kịch bản '{scenario_name}' làm gia tăng nhiệt độ bề mặt đất {delta_lst}°C và tăng {uhi_pct_reduction}% nguy cơ đảo nhiệt UHI do suy giảm mảng xanh."
+
+    return {
+        "success": True,
+        "scenario_name": scenario_name,
+        "ndvi_change_pct": ndvi_change,
+        "water_change_pct": water_change,
+        "delta_lst": delta_lst,
+        "uhi_pct_reduction": uhi_pct_reduction,
+        "description": desc,
+        "simulated_series": simulated_series[-12:], # 12 tháng dự báo
+        "saved_to_db": save_to_db
     }
 
 

@@ -65,7 +65,7 @@ export default function MapFrameModal({
   }, [khuVucLst]);
 
   // Tính toán khung tọa độ địa lý (Bounding Box) thực tế của TP.HCM từ GeoJSON
-  const { paths, projectedStations, bounds } = useMemo(() => {
+  const { paths, bounds } = useMemo(() => {
     let minLng = 106.35, maxLng = 107.03, minLat = 10.36, maxLat = 11.16;
 
     if (geoDistricts && geoDistricts.features && geoDistricts.features.length > 0) {
@@ -164,23 +164,11 @@ export default function MapFrameModal({
       });
     }
 
-    // Chiếu các điểm trạm quan trắc viễn thám
-    const projStations = (stations || []).map(st => {
-      const [sx, sy] = project(st.lng, st.lat);
-      return {
-        ...st,
-        sx,
-        sy,
-        color: selectedIndicator === 'LST' ? getLSTColor(st.lst) : selectedIndicator === 'NDVI' ? getNDVIColor(st.ndvi) : getTVDIColor(st.tvdi)
-      };
-    });
-
     return {
       paths: polygonPaths,
-      projectedStations: projStations,
       bounds: { minLng, maxLng, minLat, maxLat }
     };
-  }, [geoDistricts, dataMap, selectedIndicator, stations]);
+  }, [geoDistricts, dataMap, selectedIndicator]);
 
   if (!isOpen) return null;
 
@@ -303,39 +291,6 @@ export default function MapFrameModal({
                           strokeLinecap="round"
                           opacity="0.65"
                         />
-
-                        {/* 3. Điểm trạm quan trắc viễn thám thực địa (10 Trạm) */}
-                        <g id="tp-hcm-stations">
-                          {projectedStations.map(st => (
-                            <g key={st.id} transform={`translate(${st.sx}, ${st.sy})`} filter="url(#station-shadow)">
-                              {/* Vòng hào quang phát sóng */}
-                              <circle r="9" fill={st.color} opacity="0.3" />
-                              <circle r="5" fill={st.color} stroke="#ffffff" strokeWidth="1.5" />
-                              {/* Nhãn trạm viễn thám */}
-                              <rect
-                                x="8"
-                                y="-10"
-                                width="90"
-                                height="18"
-                                rx="4"
-                                fill="#0f172a"
-                                stroke={st.color}
-                                strokeWidth="1"
-                                opacity="0.9"
-                              />
-                              <text
-                                x="12"
-                                y="3"
-                                fill="#ffffff"
-                                fontSize="9"
-                                fontWeight="700"
-                                fontFamily="system-ui, sans-serif"
-                              >
-                                {`📡 ${st.id} (${st.lst}°)`}
-                              </text>
-                            </g>
-                          ))}
-                        </g>
                       </svg>
                     </div>
 
@@ -506,7 +461,7 @@ export default function MapFrameModal({
                       </div>
                       <div className="a4-meta-row">
                         <span className="a4-meta-k">Trạm viễn thám:</span>
-                        <span className="a4-meta-v">{projectedStations.length} Trạm GEE & AWS</span>
+                        <span className="a4-meta-v">Lưới Landsat GEE & AWS</span>
                       </div>
                       <div className="a4-meta-row">
                         <span className="a4-meta-k">Nền tảng xử lý:</span>

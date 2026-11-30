@@ -156,14 +156,14 @@ const PREP_DISTRICT_CONFIGS = {
 // Hàm tính toán tiền xử lý chuỗi LST phản hồi tức thì
 function computePreprocessingSeries(districtKey, missingMethod, outlierMethod, threshold, normMethod, trainEndYear) {
   const cfg = PREP_DISTRICT_CONFIGS[districtKey] || PREP_DISTRICT_CONFIGS['Quận 1'];
-  
+
   // 1. Tạo chuỗi quan trắc thô 46 mốc
   const rawList = ACQUISITION_DATES.map((date, idx) => {
     const month = parseInt(date.slice(0, 2), 10);
     const seasonal = cfg.seasonAmp * Math.sin((month - 1) * Math.PI / 6.0);
     const noise = Math.sin(idx * 1.7) * 0.45;
     let val = Math.round((cfg.baseLST + seasonal + noise) * 10) / 10;
-    
+
     const outlierObj = cfg.outliers.find(o => o.date === date);
     if (outlierObj) {
       return { date, raw: outlierObj.raw, note: outlierObj.note, isNaturalMissing: false };
@@ -178,7 +178,7 @@ function computePreprocessingSeries(districtKey, missingMethod, outlierMethod, t
   const numericVals = rawList.map(p => p.raw).filter(v => v !== null);
   let lowerBound = 15.0;
   let upperBound = Number(threshold) || 60.0;
-  
+
   if (outlierMethod === 'IQR') {
     const sorted = [...numericVals].sort((a, b) => a - b);
     const q1 = sorted[Math.floor(sorted.length * 0.25)];
@@ -503,6 +503,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
   const [khuVucList, setKhuVucList] = useState([]);
   const [timeline, setTimeline] = useState([]);
   const [selectedDateIdx, setSelectedDateIdx] = useState(0);
+  const currentDateInfo = timeline[selectedDateIdx] || {};
   const [isPlaying, setIsPlaying] = useState(false);
   const [lstPoints, setLstPoints] = useState([]);
   const [khuVucLst, setKhuVucLst] = useState([]);
@@ -517,7 +518,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
   const [stationDrawerOpen, setStationDrawerOpen] = useState(false);
   const [showForecast, setShowForecast] = useState(false);
   const [showDistricts, setShowDistricts] = useState(true);
-  const [showWardBorders, setShowWardBorders] = useState(true); // Bật/tắt đường ranh giới phường/xã
+  const [showWardBorders, setShowWardBorders] = useState(true); // Bật/tắt đường ranh giới phường/xã (khi tắt: lấy LST/NDVI TB toàn thành phố, map thấy hệt)
   const [showProvinces, setShowProvinces] = useState(false);
   const [geoProvinces, setGeoProvinces] = useState(null);
   const [geoDistricts, setGeoDistricts] = useState(null);
@@ -567,6 +568,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
   const [tsData, setTsData] = useState(null);
   const [tsLoading, setTsLoading] = useState(false);
   const [tsHoverPoint, setTsHoverPoint] = useState(null);
+  const [tsMonthlyHover, setTsMonthlyHover] = useState(null);
 
   // Tab Nạp dữ liệu & Tiền xử lý State
   const [datasetsList, setDatasetsList] = useState([]);
@@ -581,6 +583,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
   const [prepSaving, setPrepSaving] = useState(false);
   const [prepAlert, setPrepAlert] = useState(null);
   const [prepPointHover, setPrepPointHover] = useState(null);
+  const [showDataGuide, setShowDataGuide] = useState(true);
   const [uploadingDataset, setUploadingDataset] = useState(false);
   const [quickLoadingResearch, setQuickLoadingResearch] = useState(false);
   const [pipelineLoading, setPipelineLoading] = useState(false);
@@ -615,7 +618,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
           if (setCurrentUser) setCurrentUser(u);
         }
       }
-    } catch (e) {}
+    } catch (e) { }
   }, []);
 
   // Người dùng thường không được phép truy cập vào mục nạp dữ liệu hay huấn luyện AI
@@ -700,7 +703,13 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
           }
         }))
       }))
-      .catch(() => {});
+      .catch(() => { });
+
+    // Tải ranh giới Toàn TP.HCM và các tỉnh lân cận (phục vụ chức năng xóa ranh giới phường và xem toàn cảnh)
+    fetch('/geo/provinces.geojson')
+      .then(r => r.json())
+      .then(data => setGeoProvinces(data))
+      .catch(console.error);
   }, []);
 
   // Fetch initial system data
@@ -908,11 +917,29 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
     provinceLayerRef.current.addLayer(layer);
   }, [geoProvinces, showProvinces, activeTab]);
 
-  // Districts of TP.HCM (167 đơn vị hành chính sau sáp nhập, tô màu nhiệt độ LST dạng Choropleth)
+  // Districts of TP.HCM (167 đơn vị hành chính sau sáp nhập - Khi tắt ranh giới: lấy LST/NDVI/TVDI trung bình toàn thành phố, bản đồ đồng nhất)
   useEffect(() => {
     if (!mapInstanceRef.current || !districtLayerRef.current) return;
     districtLayerRef.current.clearLayers();
     if (!showDistricts || !geoDistricts) return;
+
+    // Các chỉ số trung bình của Toàn TP.HCM tại mốc thời gian đang chọn
+    const avgLst = currentDateInfo?.avg_lst != null ? Number(currentDateInfo.avg_lst) : 35.49;
+    const avgNdvi = currentDateInfo?.avg_ndvi != null ? Number(currentDateInfo.avg_ndvi) : 0.586;
+    const avgTvdi = 0.55;
+    const maxLst = currentDateInfo?.max_lst != null ? Number(currentDateInfo.max_lst) : 41.7;
+    const minLst = currentDateInfo?.min_lst != null ? Number(currentDateInfo.min_lst) : 23.08;
+    const thoiGian = currentDateInfo?.thoi_gian || 'Hiện tại';
+
+    // Màu trung bình toàn thành phố
+    let cityFillColor = '#38bdf8';
+    if (selectedIndicator === 'LST') {
+      cityFillColor = getLSTColor(avgLst);
+    } else if (selectedIndicator === 'NDVI') {
+      cityFillColor = getNDVIColor(avgNdvi);
+    } else if (selectedIndicator === 'TVDI') {
+      cityFillColor = getTVDIColor(avgTvdi);
+    }
 
     // Tạo bản đồ tra cứu LST theo ma_khu_vuc từ 167 xã/phường
     const lstByKhuVuc = {};
@@ -925,6 +952,17 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
     const layer = L.geoJSON(geoDistricts, {
       pane: 'districtPane',
       style: (f) => {
+        // KHI TẮT RANH GIỚI PHƯỜNG/XÃ: Toàn bộ bản đồ hiển thị màu trung bình của toàn thành phố, không viền ("map thấy hệt")
+        if (!showWardBorders) {
+          return {
+            stroke: false,
+            weight: 0,
+            opacity: 0,
+            fillColor: cityFillColor,
+            fillOpacity: 0.85
+          };
+        }
+
         const p = f.properties;
         const info = lstByKhuVuc[p.id];
         let fillColor = '#38bdf8';
@@ -953,7 +991,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
           : '#94a3b8';
 
         return {
-          stroke: showWardBorders,
+          stroke: true,
           color: strokeColor,
           weight: isMatch ? 1.1 : 0.4,
           opacity: isMatch ? 0.85 : 0.2,
@@ -966,6 +1004,57 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
         const info = lstByKhuVuc[p.id];
         const loaiTxt = { PHUONG: 'Phường', XA: 'Xã', DAC_KHU: 'Đặc khu', PHUONG_XA: 'Phường/Xã' }[p.loai] || p.loai;
 
+        // KHI TẮT RANH GIỚI PHƯỜNG: Tooltip và Click hiển thị thông số Toàn TP.HCM
+        if (!showWardBorders) {
+          let valText = '';
+          if (selectedIndicator === 'LST') {
+            valText = `Nhiệt độ LST TB: <b style="color: #ea580c; font-size: 14px;">${avgLst.toFixed(1)} °C</b><br/>
+                       <span style="font-size: 11.5px; color: #475569;">(Cực đại: ${Number(maxLst).toFixed(1)} °C | Tối thiểu: ${Number(minLst).toFixed(1)} °C)</span>`;
+          } else if (selectedIndicator === 'NDVI') {
+            valText = `Chỉ số NDVI TB: <b style="color: #059669; font-size: 14px;">${avgNdvi.toFixed(3)}</b>`;
+          } else {
+            valText = `Chỉ số TVDI TB: <b style="color: #d97706; font-size: 14px;">0.550</b>`;
+          }
+
+          lyr.bindTooltip(
+            `<div style="font-size: 13px; line-height: 1.5; padding: 4px; color: #000000; background: #ffffff;">
+              <b style="color: #0284c7; font-size: 14px;">Thành phố Hồ Chí Minh</b> <span style="color: #475569;">(Toàn thành phố)</span><br/>
+              <div style="margin-top: 4px;">${valText}</div>
+              <div style="margin-top: 4px; font-size: 12px; color: #0284c7;">🌿 Chỉ số thực vật NDVI TB: <b>${avgNdvi.toFixed(3)}</b></div>
+              <div style="margin-top: 3px; font-size: 11px; color: #64748b;">📅 Thời điểm: ${thoiGian}</div>
+            </div>`,
+            { className: 'glass-panel', sticky: true }
+          );
+
+          lyr.on('mouseover', () => lyr.setStyle({ fillOpacity: 0.95 }));
+          lyr.on('mouseout', () => lyr.setStyle({ fillOpacity: 0.85 }));
+
+          lyr.on('click', () => {
+            setSelectedDistrict({
+              id: 1,
+              ten_khu_vuc: 'Toàn TP. Hồ Chí Minh',
+              loai_khu_vuc: 'Thành phố trực thuộc TW',
+              dien_tich_km2: 2095,
+              current_lst: avgLst.toFixed(1),
+              current_ndvi: avgNdvi.toFixed(3),
+              current_tvdi: 0.55,
+              max_lst: Number(maxLst).toFixed(1),
+              min_lst: Number(minLst).toFixed(1),
+              thoi_gian: thoiGian,
+              yearlyData: []
+            });
+
+            fetch(`${API_BASE}/khu-vuc/1/yearly-lst`)
+              .then(r => r.json())
+              .then(data => {
+                setSelectedDistrict(prev => prev && prev.id === 1 ? { ...prev, yearlyData: data } : prev);
+              })
+              .catch(console.error);
+          });
+          return;
+        }
+
+        // KHI BẬT RANH GIỚI PHƯỜNG: Tooltip & Click theo từng phường/xã cụ thể
         let valText = '';
         if (selectedIndicator === 'LST') {
           valText = `Nhiệt độ LST: <b style="color: #ea580c;">${info ? Number(info.gia_tri_lst).toFixed(1) + ' °C' : 'Chưa có'}</b>`;
@@ -976,7 +1065,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
         }
 
         lyr.bindTooltip(
-          `<div style="font-size: 13px; line-height: 1.4;">
+          `<div style="font-size: 13px; line-height: 1.4; color: #000000; background: #ffffff;">
             <b style="color: #0891b2;">${p.name}</b> (${loaiTxt})<br/>
             <span>${valText}</span>
           </div>`,
@@ -993,7 +1082,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
           }
           const defaultStroke = selectedIndicator === 'NDVI' ? '#065f46' : selectedIndicator === 'TVDI' ? '#b45309' : '#0369a1';
           lyr.setStyle({
-            stroke: showWardBorders,
+            stroke: true,
             fillOpacity: info ? 0.68 : 0.20,
             weight: 0.9,
             color: defaultStroke,
@@ -1041,7 +1130,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
         mapInstanceRef.current._hasFitBounds = true;
       }
     }
-  }, [geoDistricts, khuVucLst, selectedIndicator, showDistricts, showWardBorders, activeTab, thresholdFilter]);
+  }, [geoDistricts, khuVucLst, selectedIndicator, showDistricts, showWardBorders, activeTab, thresholdFilter, currentDateInfo]);
 
   // Hàm chọn Phường/Xã từ Select/Search: zoom tới ranh giới và mở popup chi tiết
   const handleSelectWard = (wardId) => {
@@ -1102,29 +1191,29 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
     if (!mapInstanceRef.current || !markersLayerRef.current) return;
     markersLayerRef.current.clearLayers();
 
-    // 1. Observations
-    if (showObservation) {
+    // 1. Observations (Đã tắt điểm quan trắc theo yêu cầu)
+    if (false) {
       const activeStations = stationMode === 'KEY'
         ? getStationsWithLST(TRAM_VIEN_THAM_HCM, khuVucLst, lstPoints, timeline[selectedDateIdx]?.thoi_gian)
         : lstPoints.map((p, idx) => ({
-            id: `LST-GRID-${idx + 1}`,
-            ten: `Điểm Lưới Landsat #${idx + 1}`,
-            ma: `GRID-${p.ma_lst || idx + 1}`,
-            khu_vuc: 'Toạ độ Lưới Landsat',
-            lat: p.vi_do,
-            lng: p.kinh_do,
-            loai: 'Điểm Lưới Chu kỳ 16 ngày',
-            cam_bien: 'Landsat 8/9 Band 10 TIRS',
-            do_cao: 'Vệ tinh 705 km',
-            do_chinh_xac: 'Pixel 30m x 30m',
-            dac_diem: 'Quan trắc chuỗi thời gian GEE Landsat 8/9',
-            date: p.thoi_gian,
-            lst: Math.round(p.gia_tri_lst * 10) / 10,
-            ndvi: p.ndvi !== null && p.ndvi !== undefined ? Math.round(p.ndvi * 1000) / 1000 : 0.35,
-            tvdi: 0.55,
-            rain: p.luong_mua,
-            humidity: p.do_am_dat
-          }));
+          id: `LST-GRID-${idx + 1}`,
+          ten: `Điểm Lưới Landsat #${idx + 1}`,
+          ma: `GRID-${p.ma_lst || idx + 1}`,
+          khu_vuc: 'Toạ độ Lưới Landsat',
+          lat: p.vi_do,
+          lng: p.kinh_do,
+          loai: 'Điểm Lưới Chu kỳ 16 ngày',
+          cam_bien: 'Landsat 8/9 Band 10 TIRS',
+          do_cao: 'Vệ tinh 705 km',
+          do_chinh_xac: 'Pixel 30m x 30m',
+          dac_diem: 'Quan trắc chuỗi thời gian GEE Landsat 8/9',
+          date: p.thoi_gian,
+          lst: Math.round(p.gia_tri_lst * 10) / 10,
+          ndvi: p.ndvi !== null && p.ndvi !== undefined ? Math.round(p.ndvi * 1000) / 1000 : 0.35,
+          tvdi: 0.55,
+          rain: p.luong_mua,
+          humidity: p.do_am_dat
+        }));
 
       activeStations.forEach(st => {
         const color = getLSTColor(st.lst);
@@ -1461,8 +1550,6 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
     return list;
   };
 
-  const currentDateInfo = timeline[selectedDateIdx] || {};
-
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
       {/* 1. Header Navigation */}
@@ -1606,7 +1693,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
           <div className="gis-top-toolbar">
             <div className="gis-toolbar-scope">
               <MapPin size={13} color="#f97316" />
-              <span><strong>Phạm vi:</strong> TP.HCM (167 phường/xã) | <strong>Chuỗi dữ liệu:</strong> 2015 – 2026 (Landsat 8/9 & GEE)</span>
+              <span><strong>Phạm vi:</strong> TP.HCM (167 phường/xã) | <strong>Chuỗi dữ liệu:</strong> 2021 – 2025 (Landsat 8/9 & GEE)</span>
             </div>
 
             <div className="gis-toolbar-controls">
@@ -1702,9 +1789,8 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                 onSelectWard={(w) => handleSelectWard(w.id || w.ma_khu_vuc)}
                 thresholdFilter={thresholdFilter}
                 currentDate={currentDateInfo.thoi_gian}
-                showObservation={showObservation}
                 showBorders={showWardBorders}
-                stations={getStationsWithLST(TRAM_VIEN_THAM_HCM, khuVucLst, lstPoints, currentDateInfo.thoi_gian)}
+                currentDateInfo={currentDateInfo}
               />
             </div>
           )}
@@ -1730,8 +1816,8 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                     background: selectedIndicator === 'LST'
                       ? 'linear-gradient(90deg, #0000FF 0%, #0066FF 14.3%, #00FFFF 28.6%, #00FF00 42.9%, #FFFF00 57.1%, #FFCC00 71.4%, #FF6600 85.7%, #FF0000 100%)'
                       : selectedIndicator === 'NDVI'
-                      ? 'linear-gradient(90deg, #FF0000 0%, #FF7F00 14.3%, #FFFF00 28.6%, #ADFF2F 42.9%, #00FF00 57.1%, #00FFFF 71.4%, #007FFF 85.7%, #0000FF 100%)'
-                      : 'linear-gradient(90deg, #066b00 0%, #0bc400 14.3%, #0ce100 28.6%, #00ff00 42.9%, #ffff00 57.1%, #ffcc00 71.4%, #ff6600 85.7%, #ff0000 100%)'
+                        ? 'linear-gradient(90deg, #FF0000 0%, #FF7F00 14.3%, #FFFF00 28.6%, #ADFF2F 42.9%, #00FF00 57.1%, #00FFFF 71.4%, #007FFF 85.7%, #0000FF 100%)'
+                        : 'linear-gradient(90deg, #066b00 0%, #0bc400 14.3%, #0ce100 28.6%, #00ff00 42.9%, #ffff00 57.1%, #ffcc00 71.4%, #ff6600 85.7%, #ff0000 100%)'
                   }}
                 />
                 <div className="legend-grad-ticks">
@@ -1779,697 +1865,594 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
             </div>
           </div>
 
-            {/* Floating Left GIS Panel: Controls & Layers */}
-            <div className="gis-left-panel">
-              {/* CHỌN CHỈ SỐ LST / NDVI / TVDI (Giống Ảnh 3, 4) */}
-              <div className="glass-panel" style={{ padding: '12px 14px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: '14px', fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                    CHỈ SỐ
-                  </span>
-                  <div style={{ display: 'flex', background: '#e2e8f0', padding: '3px', borderRadius: '10px', gap: '3px' }}>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedIndicator('LST')}
-                      style={{
-                        border: 0,
-                        padding: '5px 14px',
-                        borderRadius: '7px',
-                        fontSize: '15px',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        transition: 'all 0.2s',
-                        background: selectedIndicator === 'LST' ? '#ffffff' : 'transparent',
-                        color: selectedIndicator === 'LST' ? '#0891b2' : '#64748b',
-                        boxShadow: selectedIndicator === 'LST' ? '0 2px 6px rgba(0,0,0,0.1)' : 'none'
-                      }}
-                    >
-                      LST
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedIndicator('NDVI')}
-                      style={{
-                        border: 0,
-                        padding: '5px 14px',
-                        borderRadius: '7px',
-                        fontSize: '15px',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        transition: 'all 0.2s',
-                        background: selectedIndicator === 'NDVI' ? '#ffffff' : 'transparent',
-                        color: selectedIndicator === 'NDVI' ? '#059669' : '#64748b',
-                        boxShadow: selectedIndicator === 'NDVI' ? '0 2px 6px rgba(0,0,0,0.1)' : 'none'
-                      }}
-                    >
-                      NDVI
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedIndicator('TVDI')}
-                      style={{
-                        border: 0,
-                        padding: '5px 14px',
-                        borderRadius: '7px',
-                        fontSize: '15px',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        transition: 'all 0.2s',
-                        background: selectedIndicator === 'TVDI' ? '#ffffff' : 'transparent',
-                        color: selectedIndicator === 'TVDI' ? '#ea580c' : '#64748b',
-                        boxShadow: selectedIndicator === 'TVDI' ? '0 2px 6px rgba(0,0,0,0.1)' : 'none'
-                      }}
-                    >
-                      TVDI
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Layer Controller */}
-              <div className="glass-panel">
-                <div className="card-header">
-                  <span className="card-title">
-                    <Layers size={14} color="#22d3ee" />
-                    Lớp Bản đồ GIS
-                  </span>
-                </div>
-                <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', cursor: 'pointer', fontWeight: 600, color: '#0891b2' }}>
-                    <input
-                      type="checkbox"
-                      checked={showDistricts}
-                      onChange={e => setShowDistricts(e.target.checked)}
-                    />
-                    <span>
-                      {selectedIndicator === 'LST' ? '🔥 Bản đồ phân vùng nhiệt LST (167 phường xã)' :
-                       selectedIndicator === 'NDVI' ? '🌿 Bản đồ phân vùng thực vật NDVI (167 phường xã)' :
-                       '☀️ Bản đồ phân vùng khô hạn TVDI (167 phường xã)'}
-                    </span>
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={showWardBorders}
-                      onChange={e => setShowWardBorders(e.target.checked)}
-                    />
-                    <span style={{ fontWeight: showWardBorders ? 700 : 400 }}>
-                      Hiển thị đường ranh giới phường/xã
-                    </span>
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={showObservation}
-                      onChange={e => setShowObservation(e.target.checked)}
-                    />
-                    <span style={{ fontWeight: showObservation ? 700 : 400, color: showObservation ? '#38bdf8' : 'inherit' }}>
-                      Hiển thị thêm điểm trạm quan trắc viễn thám
-                    </span>
-                  </label>
-
-                  {/* Bảng điều khiển phụ xuất hiện khi tick vào checkbox trạm quan trắc */}
-                  {showObservation && (
-                    <div className="station-subcontrols-panel">
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <span style={{ fontSize: '13px', color: '#38bdf8', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <Radio size={13} />
-                          Chế độ quan trắc viễn thám:
-                        </span>
-                        <span style={{ fontSize: '12.5px', background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', padding: '1px 6px', borderRadius: '10px', fontWeight: 600 }}>
-                          {stationMode === 'KEY' ? '10 Trạm Trọng Điểm' : '168 Điểm Lưới'}
-                        </span>
-                      </div>
-
-                      <div className="station-mode-toggle">
-                        <button
-                          type="button"
-                          className={`station-mode-btn ${stationMode === 'KEY' ? 'active' : ''}`}
-                          onClick={() => setStationMode('KEY')}
-                          title="10 trạm khí tượng & viễn thám mặt đất trọng điểm TP.HCM"
-                        >
-                          ⭐ 10 Trạm Trọng Điểm
-                        </button>
-                        <button
-                          type="button"
-                          className={`station-mode-btn ${stationMode === 'ALL' ? 'active' : ''}`}
-                          onClick={() => setStationMode('ALL')}
-                          title="168 điểm đo lưới viễn thám Landsat 8/9"
-                        >
-                          🌐 168 Điểm Lưới Landsat
-                        </button>
-                      </div>
-
-                      <div style={{ fontSize: '12.5px', color: '#94a3b8', lineHeight: '1.4' }}>
-                        {stationMode === 'KEY'
-                          ? '• Hiển thị 10 đài quan trắc chuẩn GEE & AWS với cảm biến Landsat 8/9 Band 10 TIRS, hiệu ứng radar phát sóng.'
-                          : '• Hiển thị 168 điểm ảnh viễn thám Landsat phủ kín các xã/phường.'}
-                      </div>
-
-                      {/* Danh sách nhanh 10 trạm để click zoom tới */}
-                      {stationMode === 'KEY' && (
-                        <div style={{ borderTop: '1px dashed rgba(255, 255, 255, 0.1)', paddingTop: '6px' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                            <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-dim)' }}>
-                              Tra cứu nhanh trạm:
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setStationDrawerOpen(!stationDrawerOpen)}
-                              style={{ background: 'none', border: 'none', color: '#38bdf8', fontSize: '12.5px', cursor: 'pointer', padding: 0 }}
-                            >
-                              {stationDrawerOpen ? 'Thu gọn ▲' : 'Xem danh sách ▼'}
-                            </button>
-                          </div>
-
-                          {stationDrawerOpen && (
-                            <div style={{ maxHeight: '160px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '3px', paddingRight: '2px' }}>
-                              {getStationsWithLST(TRAM_VIEN_THAM_HCM, khuVucLst, lstPoints, timeline[selectedDateIdx]?.thoi_gian).map(st => {
-                                const c = getLSTColor(st.lst);
-                                return (
-                                  <div
-                                    key={st.id}
-                                    onClick={() => handleFlyToStation(st)}
-                                    style={{
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      justifyContent: 'space-between',
-                                      padding: '4px 6px',
-                                      background: 'rgba(30, 41, 59, 0.6)',
-                                      borderRadius: '4px',
-                                      cursor: 'pointer',
-                                      fontSize: '13px',
-                                      transition: 'background 0.15s ease'
-                                    }}
-                                    onMouseEnter={e => e.currentTarget.style.background = 'rgba(56, 189, 248, 0.2)'}
-                                    onMouseLeave={e => e.currentTarget.style.background = 'rgba(30, 41, 59, 0.6)'}
-                                    title={`Click để phóng to đến ${st.ten}`}
-                                  >
-                                    <span style={{ color: 'var(--text-main)', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '140px' }}>
-                                      📡 {st.ten}
-                                    </span>
-                                    <span style={{ color: c, fontWeight: 800, fontFamily: 'JetBrains Mono', fontSize: '12.5px' }}>
-                                      {st.lst}°C
-                                    </span>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={showForecast}
-                      onChange={e => setShowForecast(e.target.checked)}
-                    />
-                    <span>Dự báo Tương lai (GCN-LSTM / XGB)</span>
-                  </label>
-                </div>
-              </div>
-
-              {/* Dynamic Heat / Vegetation / Drought Scale Legend */}
-              <div className="glass-panel">
-                <div className="card-header">
-                  <span className="card-title">
-                    <Thermometer size={14} color={selectedIndicator === 'NDVI' ? '#059669' : selectedIndicator === 'TVDI' ? '#ea580c' : '#f97316'} />
-                    {selectedIndicator === 'LST' ? 'Thang Đo Nhiệt Bề Mặt LST (°C)' :
-                     selectedIndicator === 'NDVI' ? 'Thang Đo Chỉ Số Thực Vật (NDVI)' :
-                     'Thang Đo Chỉ Số Khô Hạn (TVDI)'}
-                  </span>
-                </div>
-                <div className="card-body">
-                  <div
-                    className="legend-bar"
+          {/* Floating Left GIS Panel: Controls & Layers */}
+          <div className="gis-left-panel">
+            {/* CHỌN CHỈ SỐ LST / NDVI / TVDI (Giống Ảnh 3, 4) */}
+            <div className="glass-panel" style={{ padding: '12px 14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: '14px', fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                  CHỈ SỐ
+                </span>
+                <div style={{ display: 'flex', background: '#e2e8f0', padding: '3px', borderRadius: '10px', gap: '3px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIndicator('LST')}
                     style={{
-                      background: selectedIndicator === 'LST'
-                        ? 'linear-gradient(90deg, #0000FF 0%, #0066FF 14.3%, #00FFFF 28.6%, #00FF00 42.9%, #FFFF00 57.1%, #FFCC00 71.4%, #FF6600 85.7%, #FF0000 100%)'
-                        : selectedIndicator === 'NDVI'
+                      border: 0,
+                      padding: '5px 14px',
+                      borderRadius: '7px',
+                      fontSize: '15px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      transition: 'all 0.2s',
+                      background: selectedIndicator === 'LST' ? '#ffffff' : 'transparent',
+                      color: selectedIndicator === 'LST' ? '#0891b2' : '#64748b',
+                      boxShadow: selectedIndicator === 'LST' ? '0 2px 6px rgba(0,0,0,0.1)' : 'none'
+                    }}
+                  >
+                    LST
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIndicator('NDVI')}
+                    style={{
+                      border: 0,
+                      padding: '5px 14px',
+                      borderRadius: '7px',
+                      fontSize: '15px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      transition: 'all 0.2s',
+                      background: selectedIndicator === 'NDVI' ? '#ffffff' : 'transparent',
+                      color: selectedIndicator === 'NDVI' ? '#059669' : '#64748b',
+                      boxShadow: selectedIndicator === 'NDVI' ? '0 2px 6px rgba(0,0,0,0.1)' : 'none'
+                    }}
+                  >
+                    NDVI
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedIndicator('TVDI')}
+                    style={{
+                      border: 0,
+                      padding: '5px 14px',
+                      borderRadius: '7px',
+                      fontSize: '15px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      transition: 'all 0.2s',
+                      background: selectedIndicator === 'TVDI' ? '#ffffff' : 'transparent',
+                      color: selectedIndicator === 'TVDI' ? '#ea580c' : '#64748b',
+                      boxShadow: selectedIndicator === 'TVDI' ? '0 2px 6px rgba(0,0,0,0.1)' : 'none'
+                    }}
+                  >
+                    TVDI
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Layer Controller */}
+            <div className="glass-panel">
+              <div className="card-header">
+                <span className="card-title">
+                  <Layers size={14} color="#22d3ee" />
+                  Lớp Bản đồ GIS
+                </span>
+              </div>
+              <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', cursor: 'pointer', fontWeight: 600, color: '#0891b2' }}>
+                  <input
+                    type="checkbox"
+                    checked={showDistricts}
+                    onChange={e => setShowDistricts(e.target.checked)}
+                  />
+                  <span>
+                    {selectedIndicator === 'LST' ? '🔥 Bản đồ phân vùng nhiệt LST (167 phường xã)' :
+                      selectedIndicator === 'NDVI' ? '🌿 Bản đồ phân vùng thực vật NDVI (167 phường xã)' :
+                        '☀️ Bản đồ phân vùng khô hạn TVDI (167 phường xã)'}
+                  </span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={showWardBorders}
+                    onChange={e => setShowWardBorders(e.target.checked)}
+                  />
+                  <span style={{ fontWeight: showWardBorders ? 700 : 400 }}>
+                    Hiển thị đường ranh giới phường/xã
+                  </span>
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={showForecast}
+                    onChange={e => setShowForecast(e.target.checked)}
+                  />
+                  <span>Dự báo Tương lai (GCN-LSTM / XGB)</span>
+                </label>
+              </div>
+            </div>
+
+            {/* Dynamic Heat / Vegetation / Drought Scale Legend */}
+            <div className="glass-panel">
+              <div className="card-header">
+                <span className="card-title">
+                  <Thermometer size={14} color={selectedIndicator === 'NDVI' ? '#059669' : selectedIndicator === 'TVDI' ? '#ea580c' : '#f97316'} />
+                  {selectedIndicator === 'LST' ? 'Thang Đo Nhiệt Bề Mặt LST (°C)' :
+                    selectedIndicator === 'NDVI' ? 'Thang Đo Chỉ Số Thực Vật (NDVI)' :
+                      'Thang Đo Chỉ Số Khô Hạn (TVDI)'}
+                </span>
+              </div>
+              <div className="card-body">
+                <div
+                  className="legend-bar"
+                  style={{
+                    background: selectedIndicator === 'LST'
+                      ? 'linear-gradient(90deg, #0000FF 0%, #0066FF 14.3%, #00FFFF 28.6%, #00FF00 42.9%, #FFFF00 57.1%, #FFCC00 71.4%, #FF6600 85.7%, #FF0000 100%)'
+                      : selectedIndicator === 'NDVI'
                         ? 'linear-gradient(90deg, #FF0000 0%, #FF7F00 14.3%, #FFFF00 28.6%, #ADFF2F 42.9%, #00FF00 57.1%, #00FFFF 71.4%, #007FFF 85.7%, #0000FF 100%)'
                         : 'linear-gradient(90deg, #066b00 0%, #0bc400 14.3%, #0ce100 28.6%, #00ff00 42.9%, #ffff00 57.1%, #ffcc00 71.4%, #ff6600 85.7%, #ff0000 100%)'
-                    }}
-                  />
-                  {selectedIndicator === 'LST' && (
-                    <>
-                      <div className="legend-labels">
-                        <span>&lt;28°C</span>
-                        <span>32°C</span>
-                        <span>35.5°C</span>
-                        <span>&gt;38.5°C</span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                        <span style={{ color: '#0066FF', fontWeight: 600 }}>Rất mát mẻ</span>
-                        <span>Ổn định</span>
-                        <span style={{ color: '#FF0000', fontWeight: 700 }}>Đảo nhiệt UHI</span>
-                      </div>
-                    </>
-                  )}
-                  {selectedIndicator === 'NDVI' && (
-                    <>
-                      <div className="legend-labels">
-                        <span>&lt;0.15</span>
-                        <span>0.35</span>
-                        <span>0.55</span>
-                        <span>&gt;0.75</span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                        <span style={{ color: '#FF0000', fontWeight: 600 }}>Bê tông / Đất trống</span>
-                        <span style={{ color: '#0000FF', fontWeight: 700 }}>Rừng rậm / Cây xanh dày</span>
-                      </div>
-                    </>
-                  )}
-                  {selectedIndicator === 'TVDI' && (
-                    <>
-                      <div className="legend-labels">
-                        <span>&lt;0.25</span>
-                        <span>0.45</span>
-                        <span>0.65</span>
-                        <span>&gt;0.85</span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                        <span style={{ color: '#066b00', fontWeight: 600 }}>Rất ẩm / Đủ nước</span>
-                        <span style={{ color: '#ff0000', fontWeight: 700 }}>Khô hạn gay gắt</span>
-                      </div>
-                    </>
-                  )}
+                  }}
+                />
+                {selectedIndicator === 'LST' && (
+                  <>
+                    <div className="legend-labels">
+                      <span>&lt;28°C</span>
+                      <span>32°C</span>
+                      <span>35.5°C</span>
+                      <span>&gt;38.5°C</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                      <span style={{ color: '#0066FF', fontWeight: 600 }}>Rất mát mẻ</span>
+                      <span>Ổn định</span>
+                      <span style={{ color: '#FF0000', fontWeight: 700 }}>Đảo nhiệt UHI</span>
+                    </div>
+                  </>
+                )}
+                {selectedIndicator === 'NDVI' && (
+                  <>
+                    <div className="legend-labels">
+                      <span>&lt;0.15</span>
+                      <span>0.35</span>
+                      <span>0.55</span>
+                      <span>&gt;0.75</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                      <span style={{ color: '#FF0000', fontWeight: 600 }}>Bê tông / Đất trống</span>
+                      <span style={{ color: '#0000FF', fontWeight: 700 }}>Rừng rậm / Cây xanh dày</span>
+                    </div>
+                  </>
+                )}
+                {selectedIndicator === 'TVDI' && (
+                  <>
+                    <div className="legend-labels">
+                      <span>&lt;0.25</span>
+                      <span>0.45</span>
+                      <span>0.65</span>
+                      <span>&gt;0.85</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                      <span style={{ color: '#066b00', fontWeight: 600 }}>Rất ẩm / Đủ nước</span>
+                      <span style={{ color: '#ff0000', fontWeight: 700 }}>Khô hạn gay gắt</span>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Real-time Observation Quick KPI */}
+            <div className="glass-panel">
+              <div className="card-header">
+                <span className="card-title">
+                  <Clock size={14} color="#10b981" />
+                  Thời điểm: {currentDateInfo.thoi_gian || 'Đang tải...'}
+                </span>
+              </div>
+              <div className="card-body">
+                <div className="metrics-grid">
+                  <div className="metric-box">
+                    <div className="metric-name">LST Trung Bình</div>
+                    <div className="metric-val" style={{ color: '#ca8a04' }}>{currentDateInfo.avg_lst || '--'}°C</div>
+                  </div>
+                  <div className="metric-box">
+                    <div className="metric-name">LST Cực Đại</div>
+                    <div className="metric-val" style={{ color: '#ef4444' }}>{currentDateInfo.max_lst || '--'}°C</div>
+                  </div>
+                  <div className="metric-box">
+                    <div className="metric-name">Chỉ số NDVI TB</div>
+                    <div className="metric-val" style={{ color: '#10b981' }}>{currentDateInfo.avg_ndvi || '--'}</div>
+                  </div>
+                  <div className="metric-box">
+                    <div className="metric-name">LST Tối Thiểu</div>
+                    <div className="metric-val" style={{ color: '#0891b2' }}>{currentDateInfo.min_lst || '--'}°C</div>
+                  </div>
                 </div>
               </div>
+            </div>
+          </div>
 
-              {/* Real-time Observation Quick KPI */}
+          {/* Floating Right GIS Panel: Point & District Inspector */}
+          <div className="gis-right-panel">
+            {/* KHỐI CHỌN & TRA CỨU PHƯỜNG / XÃ (167 đơn vị hành chính) */}
+            <div className="glass-panel" style={{ padding: '14px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                <label style={{ fontSize: '14px', fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <MapIcon size={14} color="#0891b2" />
+                  Khu vực (Phường / Xã)
+                </label>
+                <span style={{ fontSize: '13px', color: '#0891b2', fontWeight: 600 }}>
+                  {khuVucList.length > 0 ? `${khuVucList.length} đơn vị` : '167 phường xã'}
+                </span>
+              </div>
+
+              {/* Dropdown danh sách toàn bộ Phường/Xã */}
+              <select
+                className="styled-select"
+                value={selectedDistrict?.id || ''}
+                onChange={(e) => handleSelectWard(e.target.value)}
+                style={{
+                  width: '100%',
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  border: '1.5px solid #0891b2',
+                  fontSize: '15px',
+                  fontWeight: 600,
+                  color: '#0f172a',
+                  background: '#ffffff',
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 6px rgba(8, 145, 178, 0.12)'
+                }}
+              >
+                <option value="">-- Chọn Phường / Xã để định vị & tra cứu --</option>
+                {khuVucList
+                  .slice()
+                  .sort((a, b) => a.ten_khu_vuc.localeCompare(b.ten_khu_vuc, 'vi'))
+                  .map((kv) => {
+                    const loai = { PHUONG: 'Phường', XA: 'Xã', DAC_KHU: 'Đặc khu', PHUONG_XA: 'Phường/Xã' }[kv.loai_khu_vuc] || kv.loai_khu_vuc;
+                    return (
+                      <option key={kv.id} value={kv.id}>
+                        {kv.ten_khu_vuc} ({loai})
+                      </option>
+                    );
+                  })}
+              </select>
+
+              {/* Ô tìm kiếm nhanh phường/xã */}
+              <div style={{ position: 'relative', marginTop: '8px' }}>
+                <Search size={13} color="#94a3b8" style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)' }} />
+                <input
+                  type="text"
+                  placeholder="Gõ tên tìm nhanh (vd: Bến Nghé, Tân Thới Nhất...)"
+                  value={districtSearchText}
+                  onChange={(e) => setDistrictSearchText(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '6px 10px 6px 30px',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '14px',
+                    background: '#f8fafc',
+                    outline: 'none'
+                  }}
+                />
+                {districtSearchText && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '100%',
+                      left: 0,
+                      right: 0,
+                      zIndex: 1000,
+                      background: '#ffffff',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '6px',
+                      boxShadow: '0 6px 16px rgba(0,0,0,0.15)',
+                      maxHeight: '180px',
+                      overflowY: 'auto',
+                      marginTop: '4px'
+                    }}
+                  >
+                    {khuVucList
+                      .filter(k => k.ten_khu_vuc.toLowerCase().includes(districtSearchText.toLowerCase()))
+                      .slice(0, 15)
+                      .map(kv => (
+                        <div
+                          key={kv.id}
+                          onClick={() => {
+                            handleSelectWard(kv.id);
+                            setDistrictSearchText('');
+                          }}
+                          style={{
+                            padding: '7px 12px',
+                            fontSize: '14px',
+                            cursor: 'pointer',
+                            borderBottom: '1px solid #f1f5f9',
+                            display: 'flex',
+                            justifyContent: 'space-between'
+                          }}
+                          onMouseEnter={(e) => e.currentTarget.style.background = '#f0fdf4'}
+                          onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+                        >
+                          <span style={{ fontWeight: 600, color: '#0f172a' }}>{kv.ten_khu_vuc}</span>
+                          <span style={{ color: '#64748b', fontSize: '13px' }}>{kv.loai_khu_vuc}</span>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {selectedPoint ? (
               <div className="glass-panel">
                 <div className="card-header">
                   <span className="card-title">
-                    <Clock size={14} color="#10b981" />
-                    Thời điểm: {currentDateInfo.thoi_gian || 'Đang tải...'}
+                    <Thermometer size={14} color="#f97316" />
+                    Chi tiết Tọa độ Trạm Quan trắc
+                  </span>
+                  <button
+                    onClick={() => setSelectedPoint(null)}
+                    style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
+                  >
+                    ✕
+                  </button>
+                </div>
+                <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
+                    <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Phân loại:</span>
+                    <span style={{ fontWeight: 600, fontSize: '14px', color: 'var(--accent-sky)' }}>{selectedPoint.type}</span>
+                  </div>
+                  {selectedPoint.name && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
+                      <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Tên trạm:</span>
+                      <span style={{ fontWeight: 700, fontSize: '14px', color: '#f8fafc' }}>{selectedPoint.name}</span>
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
+                    <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Thời gian:</span>
+                    <span style={{ fontWeight: 600, fontSize: '14px' }}>{selectedPoint.date}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
+                    <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Nhiệt độ LST:</span>
+                    <span style={{ fontWeight: 800, fontSize: '17px', color: getLSTColor(selectedPoint.lst) }}>
+                      {selectedPoint.lst}°C
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
+                    <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Chỉ số thực vật (NDVI):</span>
+                    <span style={{ fontWeight: 600, fontSize: '14px', color: '#10b981' }}>{selectedPoint.ndvi}</span>
+                  </div>
+                  {selectedPoint.tvdi !== undefined && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
+                      <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Khô hạn (TVDI):</span>
+                      <span style={{ fontWeight: 600, fontSize: '14px', color: '#f59e0b' }}>{selectedPoint.tvdi}</span>
+                    </div>
+                  )}
+                  {selectedPoint.sensor && (
+                    <div style={{ fontSize: '13px', color: '#cbd5e1', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
+                      <span style={{ color: 'var(--text-muted)', display: 'block', marginBottom: '2px' }}>Cảm biến viễn thám:</span>
+                      <b>{selectedPoint.sensor}</b>
+                    </div>
+                  )}
+                  {selectedPoint.note && (
+                    <div style={{ fontSize: '13px', color: 'var(--text-dim)', fontStyle: 'italic', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
+                      {selectedPoint.note}
+                    </div>
+                  )}
+                  {selectedPoint.rain !== undefined && selectedPoint.rain !== null && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
+                      <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Lượng mưa:</span>
+                      <span style={{ fontWeight: 600, fontSize: '14px' }}>{selectedPoint.rain} mm</span>
+                    </div>
+                  )}
+                  {selectedPoint.humidity !== undefined && selectedPoint.humidity !== null && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
+                      <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Độ ẩm đất:</span>
+                      <span style={{ fontWeight: 600, fontSize: '14px' }}>{selectedPoint.humidity}%</span>
+                    </div>
+                  )}
+                  <div style={{ fontSize: '13px', color: 'var(--text-dim)', marginTop: '4px' }}>
+                    Tọa độ WGS84: {selectedPoint.lat.toFixed(4)}°N, {selectedPoint.lng.toFixed(4)}°E
+                  </div>
+                </div>
+              </div>
+            ) : selectedDistrict ? (
+              <div className="glass-panel">
+                <div className="card-header">
+                  <span className="card-title">
+                    <MapIcon size={14} color="#22d3ee" />
+                    Thông tin Khu vực Hành chính
+                  </span>
+                  <button
+                    onClick={() => setSelectedDistrict(null)}
+                    style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
+                  >
+                    ✕
+                  </button>
+                </div>
+                <div className="card-body">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+                    <h3 style={{ fontSize: '17px', color: 'var(--text-main)', margin: 0, fontWeight: 700 }}>{selectedDistrict.ten_khu_vuc}</h3>
+                    <span style={{ fontSize: '13px', color: '#0891b2', background: 'rgba(8, 145, 178, 0.1)', padding: '2px 8px', borderRadius: '12px', fontWeight: 600 }}>
+                      {selectedDistrict.loai_khu_vuc}
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '12px', fontSize: '14px', color: 'var(--text-muted)', marginBottom: '12px', borderBottom: '1px solid var(--border-color)', paddingBottom: '8px' }}>
+                    {selectedDistrict.dien_tich_km2 && (
+                      <span>Diện tích: <b>{Number(selectedDistrict.dien_tich_km2).toFixed(2)} km²</b></span>
+                    )}
+                    {selectedDistrict.current_lst && (
+                      <span>LST hiện tại: <b style={{ color: '#ea580c' }}>{selectedDistrict.current_lst}°C</b></span>
+                    )}
+                  </div>
+
+                  {/* Bảng Diễn biến LST theo từng năm */}
+                  <div>
+                    <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <Thermometer size={14} color="#f97316" />
+                      Diễn biến LST qua các năm (2021 – 2025):
+                    </div>
+
+                    {selectedDistrict.yearlyData && selectedDistrict.yearlyData.length > 0 ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        {selectedDistrict.yearlyData.map((y) => (
+                          <div
+                            key={y.nam}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              background: '#f8fafc',
+                              padding: '6px 10px',
+                              borderRadius: '8px',
+                              fontSize: '14px',
+                              border: '1px solid var(--border-color)'
+                            }}
+                          >
+                            <span style={{ fontWeight: 700, color: '#0f172a', width: '45px' }}>{y.nam}</span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, padding: '0 8px' }}>
+                              <div style={{ height: '6px', background: '#e2e8f0', borderRadius: '4px', flex: 1, overflow: 'hidden' }}>
+                                <div
+                                  style={{
+                                    height: '100%',
+                                    width: `${Math.min(100, Math.max(10, ((y.lst_trung_binh - 25) / 18) * 100))}%`,
+                                    background: getLSTColor(y.lst_trung_binh),
+                                    borderRadius: '4px'
+                                  }}
+                                />
+                              </div>
+                            </div>
+                            <span style={{ fontWeight: 700, color: getLSTColor(y.lst_trung_binh), width: '55px', textAlign: 'right' }}>
+                              {y.lst_trung_binh}°C
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div style={{ fontSize: '13px', color: 'var(--text-muted)', fontStyle: 'italic', padding: '8px 0' }}>
+                        Đang tải số liệu chuỗi thời gian...
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="glass-panel" style={{ padding: '16px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-sky)', fontSize: '15px', fontWeight: 600 }}>
+                  <ShieldAlert size={16} />
+                  Chỉ dẫn Thao tác GIS
+                </div>
+                <div style={{ fontSize: '14px', color: 'var(--text-muted)', marginTop: '8px', lineHeight: '1.5' }}>
+                  • Nhấp vào bất kỳ phường/xã nào trên bản đồ để tra cứu nhiệt độ LST, chỉ số NDVI, diện tích và diễn biến các năm.<br />
+                  • Nhấp vào ranh giới hoặc chọn từ danh sách để định vị nhanh khu vực.<br />
+                  • Sử dụng thanh trượt thời gian bên dưới để phát chuỗi thời gian 2021–2025.
+                </div>
+              </div>
+            )}
+
+            {/* Best Model Overview Card */}
+            {stats?.best_model && (
+              <div className="glass-panel">
+                <div className="card-header">
+                  <span className="card-title">
+                    <Sparkles size={14} color="#a855f7" />
+                    Mô hình Đạt Chuẩn Cao Nhất
                   </span>
                 </div>
                 <div className="card-body">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                    <span style={{ fontSize: '16px', fontWeight: 700, color: 'var(--accent-sky)' }}>
+                      {stats.best_model.ten_model}
+                    </span>
+                    <span style={{ fontSize: '13px', background: 'rgba(16, 185, 129, 0.2)', color: '#10b981', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
+                      Tối ưu nhất
+                    </span>
+                  </div>
                   <div className="metrics-grid">
                     <div className="metric-box">
-                      <div className="metric-name">LST Trung Bình</div>
-                      <div className="metric-val" style={{ color: '#ca8a04' }}>{currentDateInfo.avg_lst || '--'}°C</div>
+                      <div className="metric-name">RMSE (Kiểm tra)</div>
+                      <div className="metric-val">{stats.best_model.rmse}</div>
                     </div>
                     <div className="metric-box">
-                      <div className="metric-name">LST Cực Đại</div>
-                      <div className="metric-val" style={{ color: '#ef4444' }}>{currentDateInfo.max_lst || '--'}°C</div>
-                    </div>
-                    <div className="metric-box">
-                      <div className="metric-name">Chỉ số NDVI TB</div>
-                      <div className="metric-val" style={{ color: '#10b981' }}>{currentDateInfo.avg_ndvi || '--'}</div>
-                    </div>
-                    <div className="metric-box">
-                      <div className="metric-name">Điểm trạm</div>
-                      <div className="metric-val" style={{ color: '#0891b2' }}>{currentDateInfo.points_count || 12}</div>
+                      <div className="metric-name">R² Score</div>
+                      <div className="metric-val" style={{ color: '#10b981' }}>{stats.best_model.r2}</div>
                     </div>
                   </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Floating Right GIS Panel: Point & District Inspector */}
-            <div className="gis-right-panel">
-              {/* KHỐI CHỌN & TRA CỨU PHƯỜNG / XÃ (167 đơn vị hành chính) */}
-              <div className="glass-panel" style={{ padding: '14px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                  <label style={{ fontSize: '14px', fontWeight: 700, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <MapIcon size={14} color="#0891b2" />
-                    Khu vực (Phường / Xã)
-                  </label>
-                  <span style={{ fontSize: '13px', color: '#0891b2', fontWeight: 600 }}>
-                    {khuVucList.length > 0 ? `${khuVucList.length} đơn vị` : '167 phường xã'}
-                  </span>
-                </div>
-
-                {/* Dropdown danh sách toàn bộ Phường/Xã */}
-                <select
-                  className="styled-select"
-                  value={selectedDistrict?.id || ''}
-                  onChange={(e) => handleSelectWard(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    borderRadius: '8px',
-                    border: '1.5px solid #0891b2',
-                    fontSize: '15px',
-                    fontWeight: 600,
-                    color: '#0f172a',
-                    background: '#ffffff',
-                    cursor: 'pointer',
-                    boxShadow: '0 2px 6px rgba(8, 145, 178, 0.12)'
-                  }}
-                >
-                  <option value="">-- Chọn Phường / Xã để định vị & tra cứu --</option>
-                  {khuVucList
-                    .slice()
-                    .sort((a, b) => a.ten_khu_vuc.localeCompare(b.ten_khu_vuc, 'vi'))
-                    .map((kv) => {
-                      const loai = { PHUONG: 'Phường', XA: 'Xã', DAC_KHU: 'Đặc khu', PHUONG_XA: 'Phường/Xã' }[kv.loai_khu_vuc] || kv.loai_khu_vuc;
-                      return (
-                        <option key={kv.id} value={kv.id}>
-                          {kv.ten_khu_vuc} ({loai})
-                        </option>
-                      );
-                    })}
-                </select>
-
-                {/* Ô tìm kiếm nhanh phường/xã */}
-                <div style={{ position: 'relative', marginTop: '8px' }}>
-                  <Search size={13} color="#94a3b8" style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)' }} />
-                  <input
-                    type="text"
-                    placeholder="Gõ tên tìm nhanh (vd: Bến Nghé, Tân Thới Nhất...)"
-                    value={districtSearchText}
-                    onChange={(e) => setDistrictSearchText(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '6px 10px 6px 30px',
-                      borderRadius: '6px',
-                      border: '1px solid #cbd5e1',
-                      fontSize: '14px',
-                      background: '#f8fafc',
-                      outline: 'none'
-                    }}
-                  />
-                  {districtSearchText && (
-                    <div
-                      style={{
-                        position: 'absolute',
-                        top: '100%',
-                        left: 0,
-                        right: 0,
-                        zIndex: 1000,
-                        background: '#ffffff',
-                        border: '1px solid #cbd5e1',
-                        borderRadius: '6px',
-                        boxShadow: '0 6px 16px rgba(0,0,0,0.15)',
-                        maxHeight: '180px',
-                        overflowY: 'auto',
-                        marginTop: '4px'
-                      }}
-                    >
-                      {khuVucList
-                        .filter(k => k.ten_khu_vuc.toLowerCase().includes(districtSearchText.toLowerCase()))
-                        .slice(0, 15)
-                        .map(kv => (
-                          <div
-                            key={kv.id}
-                            onClick={() => {
-                              handleSelectWard(kv.id);
-                              setDistrictSearchText('');
-                            }}
-                            style={{
-                              padding: '7px 12px',
-                              fontSize: '14px',
-                              cursor: 'pointer',
-                              borderBottom: '1px solid #f1f5f9',
-                              display: 'flex',
-                              justifyContent: 'space-between'
-                            }}
-                            onMouseEnter={(e) => e.currentTarget.style.background = '#f0fdf4'}
-                            onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
-                          >
-                            <span style={{ fontWeight: 600, color: '#0f172a' }}>{kv.ten_khu_vuc}</span>
-                            <span style={{ color: '#64748b', fontSize: '13px' }}>{kv.loai_khu_vuc}</span>
-                          </div>
-                        ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {selectedPoint ? (
-                <div className="glass-panel">
-                  <div className="card-header">
-                    <span className="card-title">
-                      <Thermometer size={14} color="#f97316" />
-                      Chi tiết Tọa độ Trạm Quan trắc
-                    </span>
-                    <button
-                      onClick={() => setSelectedPoint(null)}
-                      style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                  <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
-                      <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Phân loại:</span>
-                      <span style={{ fontWeight: 600, fontSize: '14px', color: 'var(--accent-sky)' }}>{selectedPoint.type}</span>
-                    </div>
-                    {selectedPoint.name && (
-                      <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Tên trạm:</span>
-                        <span style={{ fontWeight: 700, fontSize: '14px', color: '#f8fafc' }}>{selectedPoint.name}</span>
-                      </div>
-                    )}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
-                      <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Thời gian:</span>
-                      <span style={{ fontWeight: 600, fontSize: '14px' }}>{selectedPoint.date}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
-                      <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Nhiệt độ LST:</span>
-                      <span style={{ fontWeight: 800, fontSize: '17px', color: getLSTColor(selectedPoint.lst) }}>
-                        {selectedPoint.lst}°C
-                      </span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
-                      <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Chỉ số thực vật (NDVI):</span>
-                      <span style={{ fontWeight: 600, fontSize: '14px', color: '#10b981' }}>{selectedPoint.ndvi}</span>
-                    </div>
-                    {selectedPoint.tvdi !== undefined && (
-                      <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Khô hạn (TVDI):</span>
-                        <span style={{ fontWeight: 600, fontSize: '14px', color: '#f59e0b' }}>{selectedPoint.tvdi}</span>
-                      </div>
-                    )}
-                    {selectedPoint.sensor && (
-                      <div style={{ fontSize: '13px', color: '#cbd5e1', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
-                        <span style={{ color: 'var(--text-muted)', display: 'block', marginBottom: '2px' }}>Cảm biến viễn thám:</span>
-                        <b>{selectedPoint.sensor}</b>
-                      </div>
-                    )}
-                    {selectedPoint.note && (
-                      <div style={{ fontSize: '13px', color: 'var(--text-dim)', fontStyle: 'italic', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
-                        {selectedPoint.note}
-                      </div>
-                    )}
-                    {selectedPoint.rain !== undefined && selectedPoint.rain !== null && (
-                      <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Lượng mưa:</span>
-                        <span style={{ fontWeight: 600, fontSize: '14px' }}>{selectedPoint.rain} mm</span>
-                      </div>
-                    )}
-                    {selectedPoint.humidity !== undefined && selectedPoint.humidity !== null && (
-                      <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-color)', paddingBottom: '6px' }}>
-                        <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>Độ ẩm đất:</span>
-                        <span style={{ fontWeight: 600, fontSize: '14px' }}>{selectedPoint.humidity}%</span>
-                      </div>
-                    )}
-                    <div style={{ fontSize: '13px', color: 'var(--text-dim)', marginTop: '4px' }}>
-                      Tọa độ WGS84: {selectedPoint.lat.toFixed(4)}°N, {selectedPoint.lng.toFixed(4)}°E
-                    </div>
-                  </div>
-                </div>
-              ) : selectedDistrict ? (
-                <div className="glass-panel">
-                  <div className="card-header">
-                    <span className="card-title">
-                      <MapIcon size={14} color="#22d3ee" />
-                      Thông tin Khu vực Hành chính
-                    </span>
-                    <button
-                      onClick={() => setSelectedDistrict(null)}
-                      style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                  <div className="card-body">
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
-                      <h3 style={{ fontSize: '17px', color: 'var(--text-main)', margin: 0, fontWeight: 700 }}>{selectedDistrict.ten_khu_vuc}</h3>
-                      <span style={{ fontSize: '13px', color: '#0891b2', background: 'rgba(8, 145, 178, 0.1)', padding: '2px 8px', borderRadius: '12px', fontWeight: 600 }}>
-                        {selectedDistrict.loai_khu_vuc}
-                      </span>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '12px', fontSize: '14px', color: 'var(--text-muted)', marginBottom: '12px', borderBottom: '1px solid var(--border-color)', paddingBottom: '8px' }}>
-                      {selectedDistrict.dien_tich_km2 && (
-                        <span>Diện tích: <b>{Number(selectedDistrict.dien_tich_km2).toFixed(2)} km²</b></span>
-                      )}
-                      {selectedDistrict.current_lst && (
-                        <span>LST hiện tại: <b style={{ color: '#ea580c' }}>{selectedDistrict.current_lst}°C</b></span>
-                      )}
-                    </div>
-
-                    {/* Bảng Diễn biến LST theo từng năm */}
-                    <div>
-                      <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <Thermometer size={14} color="#f97316" />
-                        Diễn biến LST qua các năm (2021 – 2026):
-                      </div>
-
-                      {selectedDistrict.yearlyData && selectedDistrict.yearlyData.length > 0 ? (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                          {selectedDistrict.yearlyData.map((y) => (
-                            <div
-                              key={y.nam}
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                background: '#f8fafc',
-                                padding: '6px 10px',
-                                borderRadius: '8px',
-                                fontSize: '14px',
-                                border: '1px solid var(--border-color)'
-                              }}
-                            >
-                              <span style={{ fontWeight: 700, color: '#0f172a', width: '45px' }}>{y.nam}</span>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, padding: '0 8px' }}>
-                                <div style={{ height: '6px', background: '#e2e8f0', borderRadius: '4px', flex: 1, overflow: 'hidden' }}>
-                                  <div
-                                    style={{
-                                      height: '100%',
-                                      width: `${Math.min(100, Math.max(10, ((y.lst_trung_binh - 25) / 18) * 100))}%`,
-                                      background: getLSTColor(y.lst_trung_binh),
-                                      borderRadius: '4px'
-                                    }}
-                                  />
-                                </div>
-                              </div>
-                              <span style={{ fontWeight: 700, color: getLSTColor(y.lst_trung_binh), width: '55px', textAlign: 'right' }}>
-                                {y.lst_trung_binh}°C
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <div style={{ fontSize: '13px', color: 'var(--text-muted)', fontStyle: 'italic', padding: '8px 0' }}>
-                          Đang tải số liệu chuỗi thời gian...
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="glass-panel" style={{ padding: '16px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--accent-sky)', fontSize: '15px', fontWeight: 600 }}>
-                    <ShieldAlert size={16} />
-                    Chỉ dẫn Thao tác GIS
-                  </div>
-                  <div style={{ fontSize: '14px', color: 'var(--text-muted)', marginTop: '8px', lineHeight: '1.5' }}>
-                    • Nhấp vào bất kỳ điểm trạm nào để xem nhiệt độ LST, chỉ số NDVI, lượng mưa và độ ẩm.<br />
-                    • Nhấp vào ranh giới quận để tra cứu đặc điểm đảo nhiệt đô thị.<br />
-                    • Sử dụng thanh trượt thời gian bên dưới để phát chuỗi thời gian 2021-2026.
-                  </div>
-                </div>
-              )}
-
-              {/* Best Model Overview Card */}
-              {stats?.best_model && (
-                <div className="glass-panel">
-                  <div className="card-header">
-                    <span className="card-title">
-                      <Sparkles size={14} color="#a855f7" />
-                      Mô hình Đạt Chuẩn Cao Nhất
-                    </span>
-                  </div>
-                  <div className="card-body">
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                      <span style={{ fontSize: '16px', fontWeight: 700, color: 'var(--accent-sky)' }}>
-                        {stats.best_model.ten_model}
-                      </span>
-                      <span style={{ fontSize: '13px', background: 'rgba(16, 185, 129, 0.2)', color: '#10b981', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
-                        Tối ưu nhất
-                      </span>
-                    </div>
-                    <div className="metrics-grid">
-                      <div className="metric-box">
-                        <div className="metric-name">RMSE (Kiểm tra)</div>
-                        <div className="metric-val">{stats.best_model.rmse}</div>
-                      </div>
-                      <div className="metric-box">
-                        <div className="metric-name">R² Score</div>
-                        <div className="metric-val" style={{ color: '#10b981' }}>{stats.best_model.r2}</div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Floating Time Slider Controller at bottom (Thiết kế chuẩn giống Ảnh 1) */}
-            {timeline && timeline.length > 0 && (
-              <div className="time-slider-card">
-                {/* Nút Play / Dừng */}
-                <button
-                  type="button"
-                  className="time-slider-play-btn"
-                  onClick={() => setIsPlaying(!isPlaying)}
-                >
-                  {isPlaying ? (
-                    <>
-                      <Pause size={15} />
-                      <span>Dừng</span>
-                    </>
-                  ) : (
-                    <>
-                      <Play size={15} style={{ marginLeft: '2px' }} />
-                      <span>Phát</span>
-                    </>
-                  )}
-                </button>
-
-                {/* Nhãn Tháng MM/YYYY hiện tại */}
-                <div className="time-slider-cur-label">
-                  Tháng <span className="time-slider-date-txt">
-                    {(() => {
-                      const d = currentDateInfo.thoi_gian;
-                      if (!d) return '--/----';
-                      const parts = d.split('-');
-                      return `${parts[1]}/${parts[0]}`;
-                    })()}
-                  </span>
-                </div>
-
-                {/* Thanh kéo Timeline trực quan với phần fill đã chạy */}
-                <div className="time-slider-track-wrap">
-                  <input
-                    type="range"
-                    min="0"
-                    max={timeline.length - 1}
-                    value={selectedDateIdx}
-                    onChange={e => {
-                      setIsPlaying(false);
-                      setSelectedDateIdx(Number(e.target.value));
-                    }}
-                    className="time-range-slider"
-                    style={{
-                      '--slider-progress': `${(selectedDateIdx / Math.max(1, timeline.length - 1)) * 100}%`
-                    }}
-                  />
-                </div>
-
-                {/* Khoảng thời gian Bắt đầu -> Kết thúc (ví dụ 01/2021 -> 12/2026) */}
-                <div className="time-slider-bounds">
-                  <div>01/2021 &rarr;</div>
-                  <div>12/2026</div>
                 </div>
               </div>
             )}
           </div>
 
+          {/* Floating Time Slider Controller at bottom (Thiết kế chuẩn giống Ảnh 1) */}
+          {timeline && timeline.length > 0 && (
+            <div className="time-slider-card">
+              {/* Nút Play / Dừng */}
+              <button
+                type="button"
+                className="time-slider-play-btn"
+                onClick={() => setIsPlaying(!isPlaying)}
+              >
+                {isPlaying ? (
+                  <>
+                    <Pause size={15} />
+                    <span>Dừng</span>
+                  </>
+                ) : (
+                  <>
+                    <Play size={15} style={{ marginLeft: '2px' }} />
+                    <span>Phát</span>
+                  </>
+                )}
+              </button>
+
+              {/* Nhãn Tháng MM/YYYY hiện tại */}
+              <div className="time-slider-cur-label">
+                Tháng <span className="time-slider-date-txt">
+                  {(() => {
+                    const d = currentDateInfo.thoi_gian;
+                    if (!d) return '--/----';
+                    const parts = d.split('-');
+                    return `${parts[1]}/${parts[0]}`;
+                  })()}
+                </span>
+              </div>
+
+              {/* Thanh kéo Timeline trực quan với phần fill đã chạy */}
+              <div className="time-slider-track-wrap">
+                <input
+                  type="range"
+                  min="0"
+                  max={timeline.length - 1}
+                  value={selectedDateIdx}
+                  onChange={e => {
+                    setIsPlaying(false);
+                    setSelectedDateIdx(Number(e.target.value));
+                  }}
+                  className="time-range-slider"
+                  style={{
+                    '--slider-progress': `${(selectedDateIdx / Math.max(1, timeline.length - 1)) * 100}%`
+                  }}
+                />
+              </div>
+
+              {/* Khoảng thời gian Bắt đầu -> Kết thúc (chuỗi dữ liệu 2021 -> 2025) */}
+              <div className="time-slider-bounds">
+                <div>01/2021 &rarr;</div>
+                <div>12/2025</div>
+              </div>
+            </div>
+          )}
+        </div>
+
         {/* ================= TAB: THỐNG KÊ KHU VỰC (Làm lại logic theo Ảnh 5) ================= */}
         {activeTab === 'statistics' && (
           <div style={{ flex: 1, padding: '20px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', background: '#f8fafc' }}>
-            
+
             {/* 1. Hàng bộ lọc trên cùng (Chỉ số, Tháng, Nguồn, Điều kiện, Ngưỡng, Tìm kiếm) */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', background: '#ffffff', padding: '16px 20px', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
-                
+
                 {/* Chỉ số */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                   <label style={{ fontSize: '13px', color: '#64748b', fontWeight: 600 }}>Chỉ số quan trắc</label>
@@ -2640,7 +2623,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
               {/* Hàng nút gợi ý ngưỡng nhanh khoa học (Presets) */}
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', borderTop: '1px dashed #e2e8f0', paddingTop: '10px' }}>
                 <span style={{ fontSize: '13px', fontWeight: 700, color: '#64748b' }}>Gợi ý ngưỡng:</span>
-                
+
                 {statsIndicator === 'LST' && (
                   <>
                     <button
@@ -2884,7 +2867,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
             {/* 2. Bố cục 2 cột chính: Cột trái (Biểu đồ thanh ngang) & Cột phải (Bảng thống kê) */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.25fr', gap: '20px', flex: 1, minHeight: '620px' }}>
-              
+
               {/* CỘT TRÁI: GIÁ TRỊ TRUNG BÌNH THEO KHU VỰC (HORIZONTAL BAR CHART) */}
               <div style={{ background: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', padding: '20px', display: 'flex', flexDirection: 'column' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
@@ -3223,7 +3206,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
         {/* ================= TAB: CHUỖI THỜI GIAN (Time-series Dashboard theo Ảnh 1 & Ảnh 2) ================= */}
         {activeTab === 'timeseries' && (
           <div style={{ flex: 1, padding: '20px 24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '18px', background: '#f8fafc' }}>
-            
+
             {/* 1. KHỐI TRÊN: LST THÁNG CỤ THỂ QUA CÁC NĂM (Khớp hoàn toàn nửa trên Ảnh 2) */}
             <div style={{ background: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', padding: '20px 24px' }}>
               <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', marginBottom: '12px' }}>
@@ -3405,7 +3388,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
             {/* 2. KHỐI DƯỚI: CHIA 2 CỘT (Khớp nửa dưới Ảnh 2) */}
             <div style={{ display: 'grid', gridTemplateColumns: '1.45fr 1fr', gap: '20px', minHeight: '380px' }}>
-              
+
               {/* CỘT TRÁI: LST THEO THÁNG (CHUỖI LIÊN TỤC 12 THÁNG/NĂM CÓ DẢI BÓNG DỰ BÁO) */}
               <div style={{ background: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', padding: '20px', display: 'flex', flexDirection: 'column' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
@@ -3469,54 +3452,131 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                     const fcStartX = hasFc ? getX(fcStartIdx) : w - pR;
 
                     return (
-                      <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height: '100%', overflow: 'visible' }}>
-                        {/* Vùng bóng dự báo đỏ nhạt (Forecast Shaded Zone) */}
-                        {hasFc && <rect x={fcStartX} y={pT} width={w - pR - fcStartX} height={h - pT - pB} fill="rgba(239, 68, 68, 0.08)" />}
-                        {hasFc && <line x1={fcStartX} y1={pT} x2={fcStartX} y2={h - pB} stroke="#ea580c" strokeWidth="1.5" />}
-                        {hasFc && <text x={fcStartX + 6} y={pT + 12} fontSize="11" fill="#ea580c" fontWeight="600">dự báo</text>}
+                      <>
+                        <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height: '100%', overflow: 'visible' }}>
+                          {/* Vùng bóng dự báo đỏ nhạt (Forecast Shaded Zone) */}
+                          {hasFc && <rect x={fcStartX} y={pT} width={w - pR - fcStartX} height={h - pT - pB} fill="rgba(239, 68, 68, 0.08)" />}
+                          {hasFc && <line x1={fcStartX} y1={pT} x2={fcStartX} y2={h - pB} stroke="#ea580c" strokeWidth="1.5" />}
+                          {hasFc && <text x={fcStartX + 6} y={pT + 12} fontSize="11" fill="#ea580c" fontWeight="600">dự báo</text>}
 
-                        {/* Dải bóng tin cậy confidence band */}
-                        {upperPts.length > 0 && (
-                          <polygon
-                            points={`${upperPts.join(' ')} ${lowerPts.join(' ')}`}
-                            fill="rgba(234, 88, 12, 0.15)"
-                          />
-                        )}
+                          {/* Dải bóng tin cậy confidence band */}
+                          {upperPts.length > 0 && (
+                            <polygon
+                              points={`${upperPts.join(' ')} ${lowerPts.join(' ')}`}
+                              fill="rgba(234, 88, 12, 0.15)"
+                            />
+                          )}
 
-                        {/* Đường lưới ngang Y */}
-                        {yTickList.map(t => {
-                          const yPos = getY(t);
-                          return (
-                            <g key={t}>
-                              <line x1={pL} y1={yPos} x2={w - pR} y2={yPos} stroke="#f1f5f9" />
-                              <text x={pL - 6} y={yPos + 4} textAnchor="end" fontSize="10" fill="#94a3b8">
-                                {t}
+                          {/* Đường lưới ngang Y */}
+                          {yTickList.map(t => {
+                            const yPos = getY(t);
+                            return (
+                              <g key={t}>
+                                <line x1={pL} y1={yPos} x2={w - pR} y2={yPos} stroke="#f1f5f9" />
+                                <text x={pL - 6} y={yPos + 4} textAnchor="end" fontSize="10" fill="#94a3b8">
+                                  {t}
+                                </text>
+                              </g>
+                            );
+                          })}
+
+                          {/* Đường Hiện trạng GEE (Xanh đậm #0f766e) */}
+                          <path d={obsPts.join(' ')} fill="none" stroke="#0f766e" strokeWidth="2" strokeLinecap="round" />
+
+                          {/* Đường Dự báo AI GCN-LSTM (Đỏ cam nét đứt) */}
+                          <path d={fcPts.join(' ')} fill="none" stroke="#ea580c" strokeWidth="2" strokeDasharray="4 3" strokeLinecap="round" />
+
+                          {/* Đường Giả lập kịch bản (Xanh rêu nét đứt) */}
+                          <path d={scPts.join(' ')} fill="none" stroke="#16a34a" strokeWidth="1.8" strokeDasharray="3 3" />
+
+                          {/* Nhãn năm trục X chuỗi dữ liệu 2021-2025 */}
+                          {[2021, 2022, 2023, 2024, 2025].map(yr => {
+                            const idx = series.findIndex(s => s.nam === yr);
+                            if (idx < 0) return null;
+                            const x = getX(idx);
+                            return (
+                              <text key={yr} x={x} y={h - pB + 16} textAnchor="middle" fontSize="10" fill="#64748b">
+                                {yr}
                               </text>
+                            );
+                          })}
+
+                          {/* Điểm tương tác Hover & Vạch chỉ định */}
+                          {tsMonthlyHover && (
+                            <g pointerEvents="none">
+                              <line
+                                x1={tsMonthlyHover.x}
+                                y1={pT}
+                                x2={tsMonthlyHover.x}
+                                y2={h - pB}
+                                stroke="#0284c7"
+                                strokeWidth="1.2"
+                                strokeDasharray="3 3"
+                                opacity="0.75"
+                              />
+                              <circle
+                                cx={tsMonthlyHover.x}
+                                cy={tsMonthlyHover.y}
+                                r="5"
+                                fill="#ea580c"
+                                stroke="#ffffff"
+                                strokeWidth="2"
+                              />
                             </g>
-                          );
-                        })}
+                          )}
 
-                        {/* Đường Hiện trạng GEE (Xanh đậm #0f766e) */}
-                        <path d={obsPts.join(' ')} fill="none" stroke="#0f766e" strokeWidth="2" strokeLinecap="round" />
-
-                        {/* Đường Dự báo AI GCN-LSTM (Đỏ cam nét đứt) */}
-                        <path d={fcPts.join(' ')} fill="none" stroke="#ea580c" strokeWidth="2" strokeDasharray="4 3" strokeLinecap="round" />
-
-                        {/* Đường Giả lập kịch bản (Xanh rêu nét đứt) */}
-                        <path d={scPts.join(' ')} fill="none" stroke="#16a34a" strokeWidth="1.8" strokeDasharray="3 3" />
-
-                        {/* Nhãn năm trục X */}
-                        {[2021, 2022, 2023, 2024, 2025, 2026, 2027].map(yr => {
-                          const idx = series.findIndex(s => s.nam === yr);
-                          if (idx < 0) return null;
-                          const x = getX(idx);
-                          return (
-                            <text key={yr} x={x} y={h - pB + 16} textAnchor="middle" fontSize="10" fill="#64748b">
-                              {yr}
-                            </text>
-                          );
-                        })}
-                      </svg>
+                          {/* Vùng bắt sự kiện chuột cho từng mốc tháng */}
+                          {series.map((it, idx) => {
+                            const x = getX(idx);
+                            const val = it.lst_obs !== null ? it.lst_obs : (it.lst_forecast !== null ? it.lst_forecast : it.lst_scenario);
+                            if (val === null || val === undefined) return null;
+                            const y = getY(val);
+                            return (
+                              <circle
+                                key={idx}
+                                cx={x}
+                                cy={y}
+                                r={8}
+                                fill="transparent"
+                                style={{ cursor: 'pointer' }}
+                                onMouseEnter={() => setTsMonthlyHover({ ...it, idx, x, y, val })}
+                                onMouseLeave={() => setTsMonthlyHover(null)}
+                                onClick={() => { if (it.thang) setTsMonth(it.thang); }}
+                              />
+                            );
+                          })}
+                        </svg>
+                        {/* Tooltip khi di chuột: Thứ nhất là nhiệt độ, Thứ 2 là tháng */}
+                        {tsMonthlyHover && (
+                          <div
+                            style={{
+                              position: 'absolute',
+                              left: `${(tsMonthlyHover.x / w) * 100}%`,
+                              top: `${(tsMonthlyHover.y / h) * 100}%`,
+                              transform: 'translate(-50%, -120%)',
+                              pointerEvents: 'none',
+                              background: 'rgba(15, 23, 42, 0.94)',
+                              backdropFilter: 'blur(6px)',
+                              border: '1.5px solid #38bdf8',
+                              borderRadius: '8px',
+                              padding: '6px 12px',
+                              boxShadow: '0 8px 20px rgba(0,0,0,0.28)',
+                              zIndex: 30,
+                              textAlign: 'center',
+                              whiteSpace: 'nowrap'
+                            }}
+                          >
+                            {/* 1. Nhiệt độ */}
+                            <div style={{ fontSize: '15px', fontWeight: 800, color: '#f97316', lineHeight: 1.2 }}>
+                              {tsMonthlyHover.val} °C
+                            </div>
+                            {/* 2. Tháng */}
+                            <div style={{ fontSize: '11.5px', color: '#e2e8f0', marginTop: '2px', fontWeight: 600 }}>
+                              Tháng {tsMonthlyHover.thang < 10 ? `0${tsMonthlyHover.thang}` : tsMonthlyHover.thang}/{tsMonthlyHover.nam}
+                            </div>
+                          </div>
+                        )}
+                      </>
                     );
                   })()}
                 </div>
@@ -3708,172 +3768,172 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
             </div>
           );
           return (
-          <div className="dsx">
-            <div className="dsx-wrap">
-              <div className="dsx-head">
-                <div>
-                  <h1>Huấn luyện AI</h1>
-                  <p>Chọn mô hình và cách tiền xử lý, rồi so với hai mô hình cơ sở để biết AI có thật sự tốt hơn đoán theo mùa.</p>
+            <div className="dsx">
+              <div className="dsx-wrap">
+                <div className="dsx-head">
+                  <div>
+                    <h1>Huấn luyện AI</h1>
+                    <p>Chọn mô hình và cách tiền xử lý, rồi so với hai mô hình cơ sở để biết AI có thật sự tốt hơn đoán theo mùa.</p>
+                  </div>
                 </div>
-              </div>
 
-              <div className="dsx-split-train">
-                {/* ---- Cấu hình ---- */}
-                <section className="dsx-card">
-                  <h2>Cấu hình</h2>
-                  <div className="dsx-field">
-                    <label htmlFor="t-model">Mô hình dự báo</label>
-                    <select id="t-model" className="dsx-select" value={selectedModelId} onChange={e => setSelectedModelId(e.target.value)}>
-                      {modelsList.map(m => <option key={m.ma_model} value={m.ma_model}>{m.ten_model} ({m.loai_model})</option>)}
-                    </select>
-                  </div>
-                  <div className="dsx-field">
-                    <label htmlFor="t-miss">Xử lý giá trị thiếu</label>
-                    <select id="t-miss" className="dsx-select" value={missingStrategy} onChange={e => setMissingStrategy(e.target.value)}>
-                      <option value="Noi_suy_tuyen_tinh">Điền theo giá trị kỳ trước</option>
-                      <option value="Loai_bo">Loại bỏ hàng thiếu</option>
-                    </select>
-                  </div>
-                  <div className="dsx-field">
-                    <label htmlFor="t-out">Xử lý ngoại lai (ngưỡng tính trên Train)</label>
-                    <select id="t-out" className="dsx-select" value={outlierStrategy} onChange={e => setOutlierStrategy(e.target.value)}>
-                      <option value="IQR">Tứ phân vị (IQR 1.5x)</option>
-                      <option value="Z-score">Z-score (&gt; 3 std)</option>
-                      <option value="Nguong_hop_ly">Ngưỡng vật lý 15–60 °C</option>
-                    </select>
-                  </div>
-                  <div className="dsx-field">
-                    <label htmlFor="t-norm">Chuẩn hóa đặc trưng (fit trên Train)</label>
-                    <select id="t-norm" className="dsx-select" value={normMethod} onChange={e => setNormMethod(e.target.value)}>
-                      <option value="Min-Max">Min-Max [0, 1]</option>
-                      <option value="Z-score">Z-score</option>
-                      <option value="Khong">Không chuẩn hóa</option>
-                    </select>
-                  </div>
-
-                  <div className="dsx-note">
-                    <b>Chia tập theo thời gian</b><br />
-                    Train đến {trainEnd}, Val đến {valEnd}, Test sau đó.
-                    {rows && <><br />Số dòng có LST đo thật: Train {rows.train}, Val {rows.val}, Test {rows.test}{totalRows ? ` (${pct(rows.train)}% / ${pct(rows.val)}% / ${pct(rows.test)}%)` : ''}.</>}
-                    <br />Mốc chia chỉnh ở tab Nạp dữ liệu &amp; Tiền xử lý.
-                  </div>
-
-                  {!isAdmin && (
-                    <div className="dsx-note" style={{ color: '#92400e', background: '#fffbeb', borderColor: '#fde68a' }}>
-                      <Lock size={16} style={{ verticalAlign: '-2px', marginRight: 6 }} />
-                      Chỉ Quản trị viên (ADMIN) mới được chạy huấn luyện.
-                    </div>
-                  )}
-                  <button className="dsx-btn primary" onClick={handleStartTraining} disabled={trainingLoading || !isAdmin} title={isAdmin ? 'Chạy huấn luyện và đánh giá' : 'Yêu cầu quyền ADMIN'}>
-                    {isAdmin ? <Sparkles size={18} /> : <Lock size={18} />}
-                    {trainingLoading ? 'Đang huấn luyện...' : 'Huấn luyện và đánh giá'}
-                  </button>
-                </section>
-
-                {/* ---- Kết quả ---- */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 24, minWidth: 0 }}>
-                  {tr ? (
-                    <section className="dsx-card">
-                      <h2>
-                        {tr.model} <small>Lần chạy #{tr.ma_training} · {tr.execution_seconds}s</small>
-                      </h2>
-
-                      <div className={`dsx-verdict ${verdictCls}`}>
-                        {skill === null || skill === undefined ? 'Chưa đủ dữ liệu để so với Climatology.'
-                          : skill > 0 ? <>So với Climatology (chỉ dùng trung bình khu vực theo tháng), MAE trên tập Test <b>giảm {skill}%</b>.</>
-                          : <>MAE trên tập Test <b>không tốt hơn</b> Climatology ({skill}%).</>}
-                      </div>
-                      {tr.warnings?.length > 0 && (
-                        <ul className="dsx-warns">{tr.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
-                      )}
-
-                      {metricTable('Tập Test (độc lập)', 'test')}
-                      {metricTable('Tập Validation', 'val')}
-
-                      {tr.series?.length > 1 && (
-                        <div>
-                          <div className="dsx-sub" style={{ marginBottom: 8 }}><span>LST trung bình tập Test: thực tế và dự báo</span></div>
-                          <div className="dsx-legend" style={{ justifyContent: 'flex-start', gap: 18 }}>
-                            <span><i className="dsx-line" style={{ background: '#0f172a' }} /> Thực tế</span>
-                            <span><i className="dsx-line" style={{ background: '#1e40af' }} /> Dự báo</span>
-                            <span><i className="dsx-line" style={{ background: '#94a3b8' }} /> Climatology</span>
-                          </div>
-                          <PredChart series={tr.series} />
-                        </div>
-                      )}
-
-                      {(tr.scatter?.length > 0 || tr.feature_importances?.length > 0) && (
-                        <div className="dsx-two">
-                          <div>
-                            {tr.feature_importances?.length > 0 && (
-                              <>
-                                <div className="dsx-sub" style={{ marginBottom: 10 }}><span>Đặc trưng quan trọng nhất</span></div>
-                                <ImportanceBars items={tr.feature_importances} />
-                              </>
-                            )}
-                          </div>
-                          <ScatterPlot points={tr.scatter} />
-                        </div>
-                      )}
-
-                      {tr.per_area?.length > 0 && (
-                        <div>
-                          <div className="dsx-sub" style={{ marginBottom: 8 }}><span>Khu vực sai số lớn nhất (MAE trên Test)</span></div>
-                          <div className="dsx-table-wrap" style={{ maxHeight: 220 }}>
-                            <table className="dsx-table">
-                              <thead><tr><th>Khu vực</th><th>MAE °C</th><th>Số mẫu</th></tr></thead>
-                              <tbody>{tr.per_area.map(a => <tr key={a.ma_khu_vuc}><td>{a.ma_khu_vuc}</td><td className="dsx-mono">{a.mae}</td><td className="dsx-mono">{a.n}</td></tr>)}</tbody>
-                            </table>
-                          </div>
-                        </div>
-                      )}
-
-                      <div className="dsx-note">
-                        <b>Tiền xử lý đã áp dụng</b>
-                        <div className="dsx-kv" style={{ marginTop: 8 }}>
-                          <div><span>Giá trị thiếu</span><b>{tr.preprocessing?.missing_note}</b></div>
-                          <div><span>Khoảng hợp lệ (tính trên Train)</span><b>{tr.preprocessing?.bounds?.[0]} đến {tr.preprocessing?.bounds?.[1]} °C</b></div>
-                          <div><span>Ngoại lai Train / Val / Test</span><b>{tr.preprocessing?.outliers_by_split?.train} / {tr.preprocessing?.outliers_by_split?.val} / {tr.preprocessing?.outliers_by_split?.test}</b></div>
-                          <div><span>Chuẩn hóa</span><b>{tr.preprocessing?.scaler?.method === 'min_max' ? `Min-Max (Train ${tr.preprocessing.scaler.min}–${tr.preprocessing.scaler.max} °C)` : tr.preprocessing?.scaler?.method === 'z_score' ? `Z-score (mean ${tr.preprocessing.scaler.mean}, std ${tr.preprocessing.scaler.std})` : 'Không'}</b></div>
-                        </div>
-                        {tr.details && <div style={{ marginTop: 8 }}>{tr.details}</div>}
-                      </div>
-                    </section>
-                  ) : (
-                    <section className="dsx-card">
-                      <h2>Chưa có kết quả</h2>
-                      <p className="dsx-text">
-                        Bấm <b>Huấn luyện và đánh giá</b> để chạy một trong bốn mô hình: ARIMA, Random Forest, XGBoost hoặc GCN-LSTM.
-                        Kết quả luôn đi kèm hai mô hình cơ sở (Climatology và Persistence) để thấy mô hình AI đóng góp thêm bao nhiêu.
-                      </p>
-                    </section>
-                  )}
-
+                <div className="dsx-split-train">
+                  {/* ---- Cấu hình ---- */}
                   <section className="dsx-card">
-                    <h2>Lịch sử huấn luyện <small>trung bình theo mô hình</small></h2>
-                    <div className="dsx-table-wrap" style={{ maxHeight: 320 }}>
-                      <table className="dsx-table">
-                        <thead><tr><th>Mô hình</th><th>Tập</th><th>MAE</th><th>RMSE</th><th>R²</th><th>MAPE</th></tr></thead>
-                        <tbody>
-                          {benchmarkMetrics.slice(0, 12).map((b, idx) => (
-                            <tr key={idx}>
-                              <td>{b.ten_model}</td>
-                              <td><span className="dsx-tag">{b.tap_danh_gia === 'Kiem_tra' ? 'Kiểm tra' : 'Kiểm định'}</span></td>
-                              <td className="dsx-mono">{b.mae}</td>
-                              <td className="dsx-mono">{b.rmse}</td>
-                              <td className="dsx-mono">{b.r2}</td>
-                              <td className="dsx-mono">{b.mape}%</td>
-                            </tr>
-                          ))}
-                          {benchmarkMetrics.length === 0 && <tr><td colSpan={6} style={{ color: '#475569' }}>Chưa có lần huấn luyện nào.</td></tr>}
-                        </tbody>
-                      </table>
+                    <h2>Cấu hình</h2>
+                    <div className="dsx-field">
+                      <label htmlFor="t-model">Mô hình dự báo</label>
+                      <select id="t-model" className="dsx-select" value={selectedModelId} onChange={e => setSelectedModelId(e.target.value)}>
+                        {modelsList.map(m => <option key={m.ma_model} value={m.ma_model}>{m.ten_model} ({m.loai_model})</option>)}
+                      </select>
                     </div>
+                    <div className="dsx-field">
+                      <label htmlFor="t-miss">Xử lý giá trị thiếu</label>
+                      <select id="t-miss" className="dsx-select" value={missingStrategy} onChange={e => setMissingStrategy(e.target.value)}>
+                        <option value="Noi_suy_tuyen_tinh">Điền theo giá trị kỳ trước</option>
+                        <option value="Loai_bo">Loại bỏ hàng thiếu</option>
+                      </select>
+                    </div>
+                    <div className="dsx-field">
+                      <label htmlFor="t-out">Xử lý ngoại lai (ngưỡng tính trên Train)</label>
+                      <select id="t-out" className="dsx-select" value={outlierStrategy} onChange={e => setOutlierStrategy(e.target.value)}>
+                        <option value="IQR">Tứ phân vị (IQR 1.5x)</option>
+                        <option value="Z-score">Z-score (&gt; 3 std)</option>
+                        <option value="Nguong_hop_ly">Ngưỡng vật lý 15–60 °C</option>
+                      </select>
+                    </div>
+                    <div className="dsx-field">
+                      <label htmlFor="t-norm">Chuẩn hóa đặc trưng (fit trên Train)</label>
+                      <select id="t-norm" className="dsx-select" value={normMethod} onChange={e => setNormMethod(e.target.value)}>
+                        <option value="Min-Max">Min-Max [0, 1]</option>
+                        <option value="Z-score">Z-score</option>
+                        <option value="Khong">Không chuẩn hóa</option>
+                      </select>
+                    </div>
+
+                    <div className="dsx-note">
+                      <b>Chia tập theo thời gian</b><br />
+                      Train đến {trainEnd}, Val đến {valEnd}, Test sau đó.
+                      {rows && <><br />Số dòng có LST đo thật: Train {rows.train}, Val {rows.val}, Test {rows.test}{totalRows ? ` (${pct(rows.train)}% / ${pct(rows.val)}% / ${pct(rows.test)}%)` : ''}.</>}
+                      <br />Mốc chia chỉnh ở tab Nạp dữ liệu &amp; Tiền xử lý.
+                    </div>
+
+                    {!isAdmin && (
+                      <div className="dsx-note" style={{ color: '#92400e', background: '#fffbeb', borderColor: '#fde68a' }}>
+                        <Lock size={16} style={{ verticalAlign: '-2px', marginRight: 6 }} />
+                        Chỉ Quản trị viên (ADMIN) mới được chạy huấn luyện.
+                      </div>
+                    )}
+                    <button className="dsx-btn primary" onClick={handleStartTraining} disabled={trainingLoading || !isAdmin} title={isAdmin ? 'Chạy huấn luyện và đánh giá' : 'Yêu cầu quyền ADMIN'}>
+                      {isAdmin ? <Sparkles size={18} /> : <Lock size={18} />}
+                      {trainingLoading ? 'Đang huấn luyện...' : 'Huấn luyện và đánh giá'}
+                    </button>
                   </section>
+
+                  {/* ---- Kết quả ---- */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 24, minWidth: 0 }}>
+                    {tr ? (
+                      <section className="dsx-card">
+                        <h2>
+                          {tr.model} <small>Lần chạy #{tr.ma_training} · {tr.execution_seconds}s</small>
+                        </h2>
+
+                        <div className={`dsx-verdict ${verdictCls}`}>
+                          {skill === null || skill === undefined ? 'Chưa đủ dữ liệu để so với Climatology.'
+                            : skill > 0 ? <>So với Climatology (chỉ dùng trung bình khu vực theo tháng), MAE trên tập Test <b>giảm {skill}%</b>.</>
+                              : <>MAE trên tập Test <b>không tốt hơn</b> Climatology ({skill}%).</>}
+                        </div>
+                        {tr.warnings?.length > 0 && (
+                          <ul className="dsx-warns">{tr.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+                        )}
+
+                        {metricTable('Tập Test (độc lập)', 'test')}
+                        {metricTable('Tập Validation', 'val')}
+
+                        {tr.series?.length > 1 && (
+                          <div>
+                            <div className="dsx-sub" style={{ marginBottom: 8 }}><span>LST trung bình tập Test: thực tế và dự báo</span></div>
+                            <div className="dsx-legend" style={{ justifyContent: 'flex-start', gap: 18 }}>
+                              <span><i className="dsx-line" style={{ background: '#0f172a' }} /> Thực tế</span>
+                              <span><i className="dsx-line" style={{ background: '#1e40af' }} /> Dự báo</span>
+                              <span><i className="dsx-line" style={{ background: '#94a3b8' }} /> Climatology</span>
+                            </div>
+                            <PredChart series={tr.series} />
+                          </div>
+                        )}
+
+                        {(tr.scatter?.length > 0 || tr.feature_importances?.length > 0) && (
+                          <div className="dsx-two">
+                            <div>
+                              {tr.feature_importances?.length > 0 && (
+                                <>
+                                  <div className="dsx-sub" style={{ marginBottom: 10 }}><span>Đặc trưng quan trọng nhất</span></div>
+                                  <ImportanceBars items={tr.feature_importances} />
+                                </>
+                              )}
+                            </div>
+                            <ScatterPlot points={tr.scatter} />
+                          </div>
+                        )}
+
+                        {tr.per_area?.length > 0 && (
+                          <div>
+                            <div className="dsx-sub" style={{ marginBottom: 8 }}><span>Khu vực sai số lớn nhất (MAE trên Test)</span></div>
+                            <div className="dsx-table-wrap" style={{ maxHeight: 220 }}>
+                              <table className="dsx-table">
+                                <thead><tr><th>Khu vực</th><th>MAE °C</th><th>Số mẫu</th></tr></thead>
+                                <tbody>{tr.per_area.map(a => <tr key={a.ma_khu_vuc}><td>{a.ma_khu_vuc}</td><td className="dsx-mono">{a.mae}</td><td className="dsx-mono">{a.n}</td></tr>)}</tbody>
+                              </table>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="dsx-note">
+                          <b>Tiền xử lý đã áp dụng</b>
+                          <div className="dsx-kv" style={{ marginTop: 8 }}>
+                            <div><span>Giá trị thiếu</span><b>{tr.preprocessing?.missing_note}</b></div>
+                            <div><span>Khoảng hợp lệ (tính trên Train)</span><b>{tr.preprocessing?.bounds?.[0]} đến {tr.preprocessing?.bounds?.[1]} °C</b></div>
+                            <div><span>Ngoại lai Train / Val / Test</span><b>{tr.preprocessing?.outliers_by_split?.train} / {tr.preprocessing?.outliers_by_split?.val} / {tr.preprocessing?.outliers_by_split?.test}</b></div>
+                            <div><span>Chuẩn hóa</span><b>{tr.preprocessing?.scaler?.method === 'min_max' ? `Min-Max (Train ${tr.preprocessing.scaler.min}–${tr.preprocessing.scaler.max} °C)` : tr.preprocessing?.scaler?.method === 'z_score' ? `Z-score (mean ${tr.preprocessing.scaler.mean}, std ${tr.preprocessing.scaler.std})` : 'Không'}</b></div>
+                          </div>
+                          {tr.details && <div style={{ marginTop: 8 }}>{tr.details}</div>}
+                        </div>
+                      </section>
+                    ) : (
+                      <section className="dsx-card">
+                        <h2>Chưa có kết quả</h2>
+                        <p className="dsx-text">
+                          Bấm <b>Huấn luyện và đánh giá</b> để chạy một trong bốn mô hình: ARIMA, Random Forest, XGBoost hoặc GCN-LSTM.
+                          Kết quả luôn đi kèm hai mô hình cơ sở (Climatology và Persistence) để thấy mô hình AI đóng góp thêm bao nhiêu.
+                        </p>
+                      </section>
+                    )}
+
+                    <section className="dsx-card">
+                      <h2>Lịch sử huấn luyện <small>trung bình theo mô hình</small></h2>
+                      <div className="dsx-table-wrap" style={{ maxHeight: 320 }}>
+                        <table className="dsx-table">
+                          <thead><tr><th>Mô hình</th><th>Tập</th><th>MAE</th><th>RMSE</th><th>R²</th><th>MAPE</th></tr></thead>
+                          <tbody>
+                            {benchmarkMetrics.slice(0, 12).map((b, idx) => (
+                              <tr key={idx}>
+                                <td>{b.ten_model}</td>
+                                <td><span className="dsx-tag">{b.tap_danh_gia === 'Kiem_tra' ? 'Kiểm tra' : 'Kiểm định'}</span></td>
+                                <td className="dsx-mono">{b.mae}</td>
+                                <td className="dsx-mono">{b.rmse}</td>
+                                <td className="dsx-mono">{b.r2}</td>
+                                <td className="dsx-mono">{b.mape}%</td>
+                              </tr>
+                            ))}
+                            {benchmarkMetrics.length === 0 && <tr><td colSpan={6} style={{ color: '#475569' }}>Chưa có lần huấn luyện nào.</td></tr>}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
           );
         })()}
 
@@ -3925,10 +3985,10 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                             {row.ten_model === 'GCN-LSTM'
                               ? 'Nắm bắt tương quan không gian đồ thị và phụ thuộc thời gian sâu, sai số thấp nhất.'
                               : row.ten_model === 'XGBoost'
-                              ? 'Học máy tăng cường gradient rất nhanh, độ chính xác xấp xỉ sâu.'
-                              : row.ten_model === 'Random Forest'
-                              ? 'Cây quyết định ensemble ổn định, chống nhiễu tốt.'
-                              : 'Mô hình tự hồi quy tuyến tính, chỉ phụ thuộc chuỗi đơn lẻ.'}
+                                ? 'Học máy tăng cường gradient rất nhanh, độ chính xác xấp xỉ sâu.'
+                                : row.ten_model === 'Random Forest'
+                                  ? 'Cây quyết định ensemble ổn định, chống nhiễu tốt.'
+                                  : 'Mô hình tự hồi quy tuyến tính, chỉ phụ thuộc chuỗi đơn lẻ.'}
                           </td>
                         </tr>
                       );
@@ -4007,13 +4067,169 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                 </div>
               )}
 
+              {/* KHỐI HƯỚNG DẪN THAO TÁC & QUY CHUẨN FILE CSV THEO ĐẶC TẢ ĐỀ ÁN */}
+              <div style={{ background: '#ffffff', border: '1px solid #bfdbfe', borderRadius: '14px', padding: '20px', boxShadow: '0 2px 8px rgba(30, 64, 175, 0.06)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }} onClick={() => setShowDataGuide(!showDataGuide)}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: '#eff6ff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#1e40af' }}>
+                      <BookOpen size={18} />
+                    </div>
+                    <div>
+                      <h3 style={{ margin: 0, fontSize: '16.5px', fontWeight: 700, color: '#1e3a8a' }}>
+                        📖 Hướng dẫn thao tác &amp; Quy chuẩn tệp dữ liệu CSV (Theo tài liệu đặc tả đồ án)
+                      </h3>
+                      <p style={{ margin: '2px 0 0', fontSize: '13.5px', color: '#64748b' }}>
+                        Quy trình 4 bước thực hiện tại màn hình này và định dạng chi tiết 10 cột dữ liệu đầu vào.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '5px 12px', fontSize: '13px', fontWeight: 600, color: '#334155', cursor: 'pointer' }}
+                  >
+                    {showDataGuide ? 'Thu gọn ▲' : 'Xem hướng dẫn ▼'}
+                  </button>
+                </div>
+
+                {showDataGuide && (
+                  <div style={{ marginTop: '16px', borderTop: '1px solid #e2e8f0', paddingTop: '16px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    {/* 1. Người dùng cần làm gì ở đây */}
+                    <div>
+                      <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#0f172a', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span style={{ background: '#1e40af', color: '#fff', borderRadius: '50%', width: '20px', height: '20px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px' }}>1</span>
+                        <span>Quy trình 4 bước người dùng cần thực hiện tại màn hình này:</span>
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '12px' }}>
+                        <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                          <b style={{ color: '#1e40af', fontSize: '13.5px' }}>Bước 1: Nạp CSV</b>
+                          <p style={{ margin: '4px 0 0', fontSize: '12.5px', color: '#475569', lineHeight: '1.4' }}>
+                            Tải tệp CSV chuỗi thời gian vệ tinh lên hệ thống (hoặc bấm <i>Nạp nhanh vào CSDL</i>). Dữ liệu được ghi vào bảng <code>DATASET</code> và <code>DU_LIEU_CHI_SO</code>.
+                          </p>
+                        </div>
+                        <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                          <b style={{ color: '#1e40af', fontSize: '13.5px' }}>Bước 2: Cấu hình Tiền xử lý</b>
+                          <p style={{ margin: '4px 0 0', fontSize: '12.5px', color: '#475569', lineHeight: '1.4' }}>
+                            Chọn cách xử lý dữ liệu thiếu do mây (<i>Nội suy tuyến tính</i> / <i>Loại bỏ</i>), lọc nhiễu viễn thám (<i>Ngưỡng 60°C</i> / <i>Z-score</i>) và phương pháp chuẩn hóa.
+                          </p>
+                        </div>
+                        <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                          <b style={{ color: '#1e40af', fontSize: '13.5px' }}>Bước 3: Chia tập thời gian</b>
+                          <p style={{ margin: '4px 0 0', fontSize: '12.5px', color: '#475569', lineHeight: '1.4' }}>
+                            Chia tập theo thời gian: <b>Train 70%</b> (2021–2023), <b>Val 15%</b> (2024), <b>Test 15%</b> (2025). Tham số chuẩn hóa chỉ tính trên Train để <b>tránh rò rỉ dữ liệu</b>.
+                          </p>
+                        </div>
+                        <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                          <b style={{ color: '#1e40af', fontSize: '13.5px' }}>Bước 4: Lưu &amp; Huấn luyện</b>
+                          <p style={{ margin: '4px 0 0', fontSize: '12.5px', color: '#475569', lineHeight: '1.4' }}>
+                            Bấm <i>Thử trên CSDL thật</i> → Bấm <i>Lưu cấu hình</i> vào bảng <code>TIEN_XU_LY</code> → Bấm <i>Sang Huấn luyện AI</i> để chạy 4 mô hình (ARIMA, RF, XGB, GCN-LSTM).
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 2. Cấu trúc file CSV bao gồm những gì */}
+                    <div>
+                      <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#0f172a', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span style={{ background: '#1e40af', color: '#fff', borderRadius: '50%', width: '20px', height: '20px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px' }}>2</span>
+                        <span>Cấu trúc tệp dữ liệu CSV chuẩn (Gồm 10 cột dữ liệu):</span>
+                      </div>
+                      <div style={{ border: '1px solid #e2e8f0', borderRadius: '8px', overflow: 'hidden' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                          <thead>
+                            <tr style={{ background: '#f1f5f9', borderBottom: '1px solid #cbd5e1', textAlign: 'left' }}>
+                              <th style={{ padding: '8px 12px', fontWeight: 700, color: '#1e293b' }}>Tên cột</th>
+                              <th style={{ padding: '8px 12px', fontWeight: 700, color: '#1e293b' }}>Bắt buộc?</th>
+                              <th style={{ padding: '8px 12px', fontWeight: 700, color: '#1e293b' }}>Kiểu dữ liệu</th>
+                              <th style={{ padding: '8px 12px', fontWeight: 700, color: '#1e293b' }}>Ví dụ mẫu</th>
+                              <th style={{ padding: '8px 12px', fontWeight: 700, color: '#1e293b' }}>Ý nghĩa &amp; Vai trò trong mô hình</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>ngay</td>
+                              <td style={{ padding: '8px 12px' }}><span style={{ background: '#fef2f2', color: '#dc2626', padding: '2px 6px', borderRadius: '4px', fontSize: '11.5px', fontWeight: 700 }}>Bắt buộc</span></td>
+                              <td style={{ padding: '8px 12px' }}>Date (YYYY-MM-DD)</td>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace' }}>2023-04-15</td>
+                              <td style={{ padding: '8px 12px', color: '#475569' }}>Ngày vệ tinh Landsat 8/9 hoặc MODIS chụp ảnh quan sát bề mặt.</td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid #f1f5f9', background: '#fafafa' }}>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>kinh_do</td>
+                              <td style={{ padding: '8px 12px' }}><span style={{ background: '#fef2f2', color: '#dc2626', padding: '2px 6px', borderRadius: '4px', fontSize: '11.5px', fontWeight: 700 }}>Bắt buộc</span></td>
+                              <td style={{ padding: '8px 12px' }}>Float (WGS84)</td>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace' }}>106.6923</td>
+                              <td style={{ padding: '8px 12px', color: '#475569' }}>Tọa độ kinh độ X (khoảng 106.35°E – 107.02°E khu vực TP.HCM).</td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>vi_do</td>
+                              <td style={{ padding: '8px 12px' }}><span style={{ background: '#fef2f2', color: '#dc2626', padding: '2px 6px', borderRadius: '4px', fontSize: '11.5px', fontWeight: 700 }}>Bắt buộc</span></td>
+                              <td style={{ padding: '8px 12px' }}>Float (WGS84)</td>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace' }}>10.7769</td>
+                              <td style={{ padding: '8px 12px', color: '#475569' }}>Tọa độ vĩ độ Y (khoảng 10.35°N – 11.16°N khu vực TP.HCM).</td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid #f1f5f9', background: '#fafafa' }}>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>lst</td>
+                              <td style={{ padding: '8px 12px' }}><span style={{ background: '#fef2f2', color: '#dc2626', padding: '2px 6px', borderRadius: '4px', fontSize: '11.5px', fontWeight: 700 }}>Bắt buộc</span></td>
+                              <td style={{ padding: '8px 12px' }}>Float (°C)</td>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace', color: '#ea580c', fontWeight: 700 }}>34.8</td>
+                              <td style={{ padding: '8px 12px', color: '#475569' }}><b>Biến mục tiêu dự báo:</b> Nhiệt độ bề mặt đất trích xuất từ Band 10 TIRS.</td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>ndvi</td>
+                              <td style={{ padding: '8px 12px' }}><span style={{ background: '#ecfdf5', color: '#059669', padding: '2px 6px', borderRadius: '4px', fontSize: '11.5px', fontWeight: 600 }}>Khuyên dùng</span></td>
+                              <td style={{ padding: '8px 12px' }}>Float [-1..1]</td>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace' }}>0.352</td>
+                              <td style={{ padding: '8px 12px', color: '#475569' }}>Biến giải thích thảm thực vật (ảnh hưởng nghịch biến tới đảo nhiệt UHI).</td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid #f1f5f9', background: '#fafafa' }}>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>tvdi</td>
+                              <td style={{ padding: '8px 12px' }}><span style={{ background: '#ecfdf5', color: '#059669', padding: '2px 6px', borderRadius: '4px', fontSize: '11.5px', fontWeight: 600 }}>Khuyên dùng</span></td>
+                              <td style={{ padding: '8px 12px' }}>Float [0..1]</td>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace' }}>0.584</td>
+                              <td style={{ padding: '8px 12px', color: '#475569' }}>Biến giải thích khô hạn nhiệt độ - thực vật (không gian tam giác LST-NDVI).</td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>luong_mua</td>
+                              <td style={{ padding: '8px 12px' }}><span style={{ background: '#f1f5f9', color: '#64748b', padding: '2px 6px', borderRadius: '4px', fontSize: '11.5px' }}>Tùy chọn</span></td>
+                              <td style={{ padding: '8px 12px' }}>Float (mm)</td>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace' }}>12.5</td>
+                              <td style={{ padding: '8px 12px', color: '#475569' }}>Biến khí tượng tích lũy hỗ trợ giải thích hạ nhiệt bề mặt mùa mưa.</td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid #f1f5f9', background: '#fafafa' }}>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>do_am_dat</td>
+                              <td style={{ padding: '8px 12px' }}><span style={{ background: '#f1f5f9', color: '#64748b', padding: '2px 6px', borderRadius: '4px', fontSize: '11.5px' }}>Tùy chọn</span></td>
+                              <td style={{ padding: '8px 12px' }}>Float (%)</td>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace' }}>68.2</td>
+                              <td style={{ padding: '8px 12px', color: '#475569' }}>Độ ẩm đất bề mặt ảnh hưởng trực tiếp đến bức xạ hồng ngoại.</td>
+                            </tr>
+                            <tr style={{ borderBottom: '1px solid #f1f5f9' }}>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>lop_phu_be_mat</td>
+                              <td style={{ padding: '8px 12px' }}><span style={{ background: '#f1f5f9', color: '#64748b', padding: '2px 6px', borderRadius: '4px', fontSize: '11.5px' }}>Tùy chọn</span></td>
+                              <td style={{ padding: '8px 12px' }}>Chuỗi / Số</td>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace' }}>Do_thi</td>
+                              <td style={{ padding: '8px 12px', color: '#475569' }}>Phân loại thảm phủ: Đô thị/Bê tông, Cây xanh, Mặt nước, Đất trống.</td>
+                            </tr>
+                            <tr>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace', fontWeight: 700, color: '#0284c7' }}>ma_khu_vuc</td>
+                              <td style={{ padding: '8px 12px' }}><span style={{ background: '#f1f5f9', color: '#64748b', padding: '2px 6px', borderRadius: '4px', fontSize: '11.5px' }}>Tùy chọn</span></td>
+                              <td style={{ padding: '8px 12px' }}>Integer</td>
+                              <td style={{ padding: '8px 12px', fontFamily: 'monospace' }}>1</td>
+                              <td style={{ padding: '8px 12px', color: '#475569' }}>Mã ID khu vực hành chính (1–168) liên kết không gian với bảng <code>KHU_VUC</code>.</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div className="dsx-grid">
                 {/* ===== 1. Nạp dữ liệu ===== */}
                 <section className="dsx-card">
                   <h2>1. Nạp dữ liệu <small>167 phường xã</small></h2>
 
                   <p className="dsx-text">
-                    Tệp mẫu nghiên cứu gồm <b>1.150 dòng</b>, 10 trạm đại diện, các cột:
+                    Tệp mẫu nghiên cứu gồm <b>1.150 dòng</b>, chuỗi dữ liệu không gian – thời gian 167 phường/xã TP.HCM, các cột:
                     {' '}<span className="dsx-mono">ngay, kinh_do, vi_do, lst, ndvi, tvdi, luong_mua, do_am_dat, lop_phu_be_mat, ma_khu_vuc</span>.
                   </p>
 
@@ -4179,7 +4395,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       <span>
                         {prepOutlier === 'IQR' ? `Khoảng hợp lệ IQR: ${currentPrepData.lowerBound} đến ${currentPrepData.upperBound} °C`
                           : prepOutlier === 'Z-score' ? `Khoảng 3-Sigma: ${currentPrepData.lowerBound} đến ${currentPrepData.upperBound} °C`
-                          : `Ngưỡng cắt trên: ${currentPrepData.upperBound} °C`}
+                            : `Ngưỡng cắt trên: ${currentPrepData.upperBound} °C`}
                       </span>
                       <span><i className="dsx-line" style={{ background: '#1e40af' }} /> Sau xử lý</span>
                       <span><i className="dsx-dot" style={{ background: '#94a3b8' }} /> Dữ liệu gốc</span>
@@ -4434,7 +4650,6 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
         currentDate={currentDateInfo.thoi_gian}
         geoDistricts={geoDistricts}
         khuVucLst={khuVucLst}
-        stations={getStationsWithLST(TRAM_VIEN_THAM_HCM, khuVucLst, lstPoints, currentDateInfo.thoi_gian)}
       />
     </div>
   );
