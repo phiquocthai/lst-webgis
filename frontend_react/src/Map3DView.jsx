@@ -54,7 +54,8 @@ export default function Map3DView({
   selectedWard = null,
   onSelectWard,
   thresholdFilter = null,
-  showBorders = true, // Cho phép người dùng bật/tắt ranh giới phường/xã (khi tắt: hiển thị đồng nhất LST/NDVI TB toàn thành phố)
+  showBorders = true, // Bật/tắt đường ranh giới phường/xã (khi tắt: hiển thị đồng nhất LST/NDVI TB toàn thành phố)
+  showHeatColors = true, // Bật/tắt thang màu nhiệt (khi tắt: bỏ thang màu, chỉ hiển thị ranh giới 167 phường/xã đậm nổi bật)
   currentDateInfo = {},
   resetViewTrigger = 0,
 }) {
@@ -233,7 +234,42 @@ export default function Map3DView({
     const group3D = new THREE.Group();
     group3D.name = 'wardsGroup';
 
-    if (!geoDistricts || !geoDistricts.features) return;
+    if (!geoDistricts || !geoDistricts.features || (!showHeatColors && !showBorders)) return;
+
+    // Helper dựng dải đường viền thật sự dày (vì WebGL giới hạn LineBasicMaterial linewidth = 1px)
+    const buildThickBorderGeom = (ringCoords, yTop, halfWidth = 0.042) => {
+      const positions = [];
+      for (let i = 0; i < ringCoords.length - 1; i++) {
+        const [lng1, lat1] = ringCoords[i];
+        const [lng2, lat2] = ringCoords[i + 1];
+        const [x1, y2d1] = projectTo3D(lng1, lat1);
+        const [x2, y2d2] = projectTo3D(lng2, lat2);
+        // Sau rotateX(-PI/2), tọa độ 2D (x, y) thành (x, -y) trên mặt phẳng XZ
+        const z1 = -y2d1;
+        const z2 = -y2d2;
+        const dx = x2 - x1;
+        const dz = z2 - z1;
+        const len = Math.hypot(dx, dz);
+        if (len < 1e-5) continue;
+        const nx = (-dz / len) * halfWidth;
+        const nz = (dx / len) * halfWidth;
+
+        // Hai tam giác tạo đoạn viền dày trên mặt đỉnh
+        positions.push(
+          x1 + nx, yTop, z1 + nz,
+          x1 - nx, yTop, z1 - nz,
+          x2 + nx, yTop, z2 + nz,
+
+          x1 - nx, yTop, z1 - nz,
+          x2 - nx, yTop, z2 - nz,
+          x2 + nx, yTop, z2 + nz
+        );
+      }
+      if (positions.length === 0) return null;
+      const bGeom = new THREE.BufferGeometry();
+      bGeom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      return bGeom;
+    };
 
     // Các thông số trung bình toàn thành phố tại thời điểm đang chọn
     const avgLst = currentDateInfo?.avg_lst != null ? Number(currentDateInfo.avg_lst) : 35.49;
@@ -242,39 +278,43 @@ export default function Map3DView({
     const maxLst = currentDateInfo?.max_lst != null ? Number(currentDateInfo.max_lst) : 41.7;
     const minLst = currentDateInfo?.min_lst != null ? Number(currentDateInfo.min_lst) : 23.08;
 
-    // Đùn đa giác 3D cho 167 Phường/Xã (khi tắt ranh giới: lấy LST/NDVI TB toàn thành phố, đùn phẳng đồng nhất, "thấy hệt")
+    // Đùn đa giác 3D cho 167 Phường/Xã:
+    // - showHeatColors=true, showBorders=true: đùn theo giá trị & tô 8 màu GEE
+    // - showHeatColors=true, showBorders=false: tô đồng nhất TB toàn thành phố
+    // - showHeatColors=false, showBorders=true: bỏ thang màu nhiệt, khối trung tính sạch với ranh giới đậm nổi bật
     geoDistricts.features.forEach(feature => {
       const props = feature.properties || {};
       const wardId = Number(props.id || props.ma);
       if (props.name && props.name.includes('Côn Đảo')) return;
 
       let metricVal = 32.0;
-      if (!showBorders) {
-        // KHI TẮT RANH GIỚI: Toàn bộ thành phố nhận cùng một giá trị trung bình
+      if (showHeatColors && !showBorders) {
+        // KHI BẬT MÀU NHIỆT & TẮT RANH GIỚI: Toàn bộ thành phố nhận cùng một giá trị trung bình
         metricVal = selectedIndicator === 'LST' ? avgLst : selectedIndicator === 'NDVI' ? avgNdvi : avgTvdi;
       } else {
-        // KHI BẬT RANH GIỚI: Lấy theo từng phường/xã
         const wardData = dataLookup.get(wardId);
         if (wardData) {
-          if (selectedIndicator === 'LST') metricVal = Number(wardData.gia_tri_lst || 32.0);
-          else if (selectedIndicator === 'NDVI') metricVal = Number(wardData.ndvi || 0.35);
-          else if (selectedIndicator === 'TVDI') metricVal = Number(wardData.tvdi || 0.55);
+          if (selectedIndicator === 'LST') metricVal = Number(wardData.gia_tri_lst ?? 32.0);
+          else if (selectedIndicator === 'NDVI') metricVal = Number(wardData.ndvi ?? 0.35);
+          else if (selectedIndicator === 'TVDI') metricVal = Number(wardData.tvdi ?? 0.55);
         }
       }
 
-      // Tính chiều cao khối 3D (Extrusion Height)
-      let normHeight = 1.0;
-      if (selectedIndicator === 'LST') {
-        normHeight = Math.max(0.3, (metricVal - 26.0) * 0.42);
-      } else if (selectedIndicator === 'NDVI') {
-        normHeight = Math.max(0.3, (0.8 - metricVal) * 5.0);
-      } else if (selectedIndicator === 'TVDI') {
-        normHeight = Math.max(0.3, (metricVal - 0.25) * 6.0);
+      // Tính chiều cao khối 3D (nếu tắt thang màu thì dùng chiều cao phẳng trung tính)
+      let extrudeHeight = 0.65 * extrusionScale;
+      if (showHeatColors) {
+        let normHeight = 1.0;
+        if (selectedIndicator === 'LST') {
+          normHeight = Math.max(0.3, (metricVal - 26.0) * 0.42);
+        } else if (selectedIndicator === 'NDVI') {
+          normHeight = Math.max(0.3, (0.8 - metricVal) * 5.0);
+        } else if (selectedIndicator === 'TVDI') {
+          normHeight = Math.max(0.3, (metricVal - 0.25) * 6.0);
+        }
+        extrudeHeight = Math.max(0.3, normHeight * extrusionScale);
       }
-      const extrudeHeight = Math.max(0.3, normHeight * extrusionScale);
 
-      // Tính màu sắc khối 3D chuẩn 8 cấp GEE
-      const hexColor = getIndicatorColorHex(metricVal, selectedIndicator);
+      const hexColor = showHeatColors ? getIndicatorColorHex(metricVal, selectedIndicator) : 0xf8fafc;
       let isMatch = true;
       if (thresholdFilter && thresholdFilter.enabled && thresholdFilter.value !== '' && thresholdFilter.value !== null && thresholdFilter.value !== undefined) {
         const v = Number(metricVal);
@@ -320,11 +360,11 @@ export default function Map3DView({
           }
         }
 
-        // Tạo ExtrudeGeometry 3D: khi tắt ranh giới thì bevelEnabled = false để các khối khít liền nhau thành một bề mặt duy nhất ("thấy hệt")
+        // Tạo ExtrudeGeometry 3D
         const extrudeSettings = {
           steps: 1,
           depth: extrudeHeight,
-          bevelEnabled: showBorders,
+          bevelEnabled: showBorders && showHeatColors,
           bevelThickness: 0.08,
           bevelSize: 0.08,
           bevelSegments: 2,
@@ -334,11 +374,11 @@ export default function Map3DView({
         geom.rotateX(-Math.PI / 2);
 
         const mat = new THREE.MeshStandardMaterial({
-          color: hexColor,
-          roughness: 0.35,
-          metalness: 0.12,
+          color: isMatch ? hexColor : 0xe2e8f0,
+          roughness: showHeatColors ? 0.35 : 0.72,
+          metalness: showHeatColors ? 0.12 : 0.04,
           transparent: true,
-          opacity: isMatch ? 0.95 : 0.25,
+          opacity: isMatch ? (showHeatColors ? 0.95 : 0.92) : 0.22,
         });
 
         const mesh = new THREE.Mesh(geom, mat);
@@ -346,9 +386,10 @@ export default function Map3DView({
         mesh.receiveShadow = true;
         mesh.userData = {
           isStation: false,
-          isWholeCity: !showBorders,
-          wardId: !showBorders ? 1 : wardId,
-          wardName: !showBorders ? 'Toàn TP. Hồ Chí Minh' : (props.name || dataLookup.get(wardId)?.ten_khu_vuc || `Phường ${wardId}`),
+          isWholeCity: showHeatColors && !showBorders,
+          boundaryOnly: !showHeatColors,
+          wardId: (showHeatColors && !showBorders) ? 1 : wardId,
+          wardName: (showHeatColors && !showBorders) ? 'Toàn TP. Hồ Chí Minh' : (props.name || dataLookup.get(wardId)?.ten_khu_vuc || `Phường ${wardId}`),
           metricVal: Number(metricVal).toFixed(selectedIndicator === 'LST' ? 1 : 3),
           avgLst: avgLst.toFixed(1),
           avgNdvi: avgNdvi.toFixed(3),
@@ -360,17 +401,31 @@ export default function Map3DView({
           isMatch,
         };
 
-        // Viền cạnh polygon sắc nét (khi tắt ranh giới thì ẩn hoàn toàn)
+        // Viền cạnh polygon: khi tắt thang màu nhiệt thì tô màu đỏ ruby nổi bật + dải viền dày ở đỉnh khối
         const edgesGeom = new THREE.EdgesGeometry(geom, 25);
         const edgesMat = new THREE.LineBasicMaterial({
-          color: 0xffffff,
+          color: showHeatColors ? 0xffffff : (isMatch ? 0xbe123c : 0x94a3b8),
           transparent: true,
-          opacity: isMatch ? 0.75 : 0.15,
+          opacity: isMatch ? (showHeatColors ? 0.75 : 1.0) : 0.2,
           linewidth: 1,
         });
         const line = new THREE.LineSegments(edgesGeom, edgesMat);
         line.visible = showBorders;
         mesh.add(line);
+
+        if (!showHeatColors && showBorders) {
+          const thickBorderGeom = buildThickBorderGeom(outerRing, extrudeHeight + 0.03, 0.042);
+          if (thickBorderGeom) {
+            const thickMat = new THREE.MeshBasicMaterial({
+              color: isMatch ? 0xbe123c : 0x94a3b8,
+              side: THREE.DoubleSide,
+              transparent: !isMatch,
+              opacity: isMatch ? 1.0 : 0.25,
+            });
+            const borderMesh = new THREE.Mesh(thickBorderGeom, thickMat);
+            mesh.add(borderMesh);
+          }
+        }
 
         group3D.add(mesh);
         meshesMapRef.current.set(`${wardId}_${mesh.id}`, mesh);
@@ -382,7 +437,7 @@ export default function Map3DView({
     return () => {
       scene.remove(group3D);
     };
-  }, [geoDistricts, dataLookup, selectedIndicator, extrusionScale, thresholdFilter, showBorders, currentDateInfo]);
+  }, [geoDistricts, dataLookup, selectedIndicator, extrusionScale, thresholdFilter, showBorders, showHeatColors, currentDateInfo]);
 
   // Highlight phường được chọn
   useEffect(() => {
@@ -424,6 +479,7 @@ export default function Map3DView({
           y: event.clientY - rect.top,
           isStation: false,
           isWholeCity: !!data.isWholeCity,
+          boundaryOnly: !!data.boundaryOnly,
           wardName: data.wardName,
           val: data.metricVal,
           avgLst: data.avgLst,
@@ -550,9 +606,9 @@ export default function Map3DView({
         >
           <div>
             <div className="map3d-tooltip-header" style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '5px', marginBottom: '6px' }}>
-              <span className="map3d-tooltip-name" style={{ color: '#0284c7', fontWeight: 700, fontSize: '15px' }}>{tooltip.wardName}</span>
+              <span className="map3d-tooltip-name" style={{ color: tooltip.boundaryOnly ? '#be123c' : '#0284c7', fontWeight: 700, fontSize: '15px' }}>{tooltip.wardName}</span>
               <span className="map3d-tooltip-sub" style={{ color: '#000000', fontSize: '12px', fontWeight: 500, marginLeft: '6px' }}>
-                {tooltip.isWholeCity ? '(Toàn thành phố)' : '(Phường/Xã)'}
+                {tooltip.isWholeCity ? '(Toàn thành phố)' : tooltip.boundaryOnly ? '(Ranh giới hành chính)' : '(Phường/Xã)'}
               </span>
             </div>
             <div className="map3d-tooltip-body">
@@ -570,10 +626,12 @@ export default function Map3DView({
                   <span className="map3d-tooltip-val" style={{ color: '#059669', fontWeight: 700, fontSize: '14px' }}>{tooltip.avgNdvi}</span>
                 </div>
               )}
-              <div className="map3d-tooltip-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 0' }}>
-                <span className="map3d-tooltip-label" style={{ color: '#000000', fontWeight: 600, fontSize: '13px' }}>Độ cao khối 3D:</span>
-                <span className="map3d-tooltip-pct" style={{ color: '#059669', fontWeight: 700, fontSize: '14px' }}>{tooltip.pct}%</span>
-              </div>
+              {!tooltip.boundaryOnly && (
+                <div className="map3d-tooltip-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 0' }}>
+                  <span className="map3d-tooltip-label" style={{ color: '#000000', fontWeight: 600, fontSize: '13px' }}>Độ cao khối 3D:</span>
+                  <span className="map3d-tooltip-pct" style={{ color: '#059669', fontWeight: 700, fontSize: '14px' }}>{tooltip.pct}%</span>
+                </div>
+              )}
             </div>
           </div>
         </div>

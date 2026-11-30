@@ -22,8 +22,8 @@ REQUIRED = ["ngay", "kinh_do", "vi_do", "lst"]
 OPTIONAL_NUM = {"ndvi": (-1.0, 1.0), "tvdi": (0.0, 1.0), "luong_mua": (0.0, 2000.0), "do_am_dat": (0.0, 100.0)}
 OPTIONAL_TXT = ["lop_phu_be_mat", "ma_khu_vuc"]
 LST_RANGE = (10.0, 65.0)  # theo danh_muc_chi_so
-LON_RANGE = (106.0, 107.5)
-LAT_RANGE = (10.0, 11.5)
+LON_RANGE = (106.0, 108.0)  # bao phủ trọn 167 phường/xã TP.HCM mở rộng (tới Xã Bình Châu ~107.53°E)
+LAT_RANGE = (10.0, 11.6)
 
 ALIASES = {
     "ngay": ["ngay", "date", "thoi_gian", "system_time_start", "time"],
@@ -39,8 +39,10 @@ ALIASES = {
 
 TEMPLATE_CSV = (
     "ngay,kinh_do,vi_do,lst,ndvi,tvdi,luong_mua,do_am_dat,lop_phu_be_mat,ma_khu_vuc\n"
-    "2021-01-01,106.7009,10.7769,33.45,0.312,0.58,2.1,68.5,Do_thi,\n"
-    "2021-01-17,106.7009,10.7769,34.10,0.298,0.61,0.0,66.2,Do_thi,\n"
+    "2021-01-01,106.671622,10.754750,36.85,0.220,0.740,18.5,48.2,Do_thi_dac,27316\n"
+    "2021-01-01,106.666947,10.850138,35.90,0.285,0.680,21.0,51.4,Cong_nghiep_do_thi,26878\n"
+    "2021-01-01,106.731767,10.788184,34.45,0.340,0.590,24.2,56.8,Do_thi_thua,27094\n"
+    "2021-01-01,107.532305,10.556200,30.80,0.665,0.340,38.4,71.5,Rung_ngap_man_cay_xanh,26656\n"
 )
 
 

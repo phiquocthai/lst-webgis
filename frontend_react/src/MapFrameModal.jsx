@@ -1,6 +1,39 @@
 import React, { useRef, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Printer } from 'lucide-react';
+import { X, Printer, Download } from 'lucide-react';
+
+const LEGEND_TIERS = {
+  LST: [
+    { color: '#0000FF', label: '< 28.0 °C (Rất mát mẻ)' },
+    { color: '#0066FF', label: '28.0 - 30.0 °C (Mát mẻ, nhiều cây)' },
+    { color: '#00FFFF', label: '30.0 - 32.0 °C (Dễ chịu, ven sông)' },
+    { color: '#00FF00', label: '32.0 - 34.0 °C (Nhiệt độ ổn định)' },
+    { color: '#FFFF00', label: '34.0 - 35.5 °C (Ấm nóng vừa)' },
+    { color: '#FFCC00', label: '35.5 - 37.0 °C (Nóng, bê tông hóa)' },
+    { color: '#FF6600', label: '37.0 - 38.5 °C (Rất nóng, UHI)' },
+    { color: '#FF0000', label: '≥ 38.5 °C (Đảo nhiệt cực nóng)' },
+  ],
+  NDVI: [
+    { color: '#FF0000', label: '< 0.15 (Bê tông hóa dày đặc)' },
+    { color: '#FF7F00', label: '0.15 - 0.25 (Thực vật rất thưa)' },
+    { color: '#FFFF00', label: '0.25 - 0.35 (Thảm cỏ thưa / Đất trống)' },
+    { color: '#ADFF2F', label: '0.35 - 0.45 (Cây bụi đô thị)' },
+    { color: '#00FF00', label: '0.45 - 0.55 (Cây xanh trung bình)' },
+    { color: '#00FFFF', label: '0.55 - 0.65 (Thảm cây xanh tốt)' },
+    { color: '#007FFF', label: '0.65 - 0.75 (Rừng rậm rạp)' },
+    { color: '#0000FF', label: '≥ 0.75 (Rừng sinh thái / Nước)' },
+  ],
+  TVDI: [
+    { color: '#066b00', label: '< 0.25 (Rất ẩm ướt / Đủ nước)' },
+    { color: '#0bc400', label: '0.25 - 0.35 (Ẩm ướt / Đất ngập triều)' },
+    { color: '#0ce100', label: '0.35 - 0.45 (Đủ ẩm / Thoát nước tốt)' },
+    { color: '#00ff00', label: '0.45 - 0.55 (Bình thường / Cân bằng ẩm)' },
+    { color: '#ffff00', label: '0.55 - 0.65 (Bắt đầu khô hạn)' },
+    { color: '#ffcc00', label: '0.65 - 0.75 (Khô hạn vừa)' },
+    { color: '#ff6600', label: '0.75 - 0.85 (Khô hạn cao)' },
+    { color: '#ff0000', label: '≥ 0.85 (Khô hạn đặc biệt gay gắt)' },
+  ],
+};
 
 // 1. Thang màu chuẩn GEE cho LST (Ảnh 1)
 function getLSTColor(val) {
@@ -59,11 +92,20 @@ export default function MapFrameModal({
   currentDate = '2025-12-01',
   geoDistricts,
   khuVucLst = [],
+  showHeatColors = true,
   isForecast = false,
   forecastModel = '',
 }) {
   const printRef = useRef(null);
   const [publishDate] = useState(() => new Date().toLocaleDateString('vi-VN'));
+  const [overrideMode, setOverrideMode] = useState(null); // null -> theo bản đồ chính | 'boundary' | 'heatmap'
+  const frameMode = overrideMode ?? (showHeatColors ? 'heatmap' : 'boundary');
+  const isBoundaryOnly = frameMode === 'boundary';
+
+  const handleClose = () => {
+    setOverrideMode(null);
+    onClose();
+  };
 
   // Tạo map tra cứu chỉ số nhanh theo ID phường/xã
   const dataMap = useMemo(() => {
@@ -208,20 +250,298 @@ export default function MapFrameModal({
     window.print();
   };
 
-  const titleText = selectedIndicator === 'LST'
-    ? 'BẢN ĐỒ PHÂN BỐ NHIỆT ĐỘ BỀ MẶT ĐẤT (LST) - TP. HỒ CHÍ MINH'
-    : selectedIndicator === 'NDVI'
-    ? 'BẢN ĐỒ CHỈ SỐ KHÔNG GIAN THỰC VẬT (NDVI) - TP. HỒ CHÍ MINH'
-    : 'BẢN ĐỒ CHỈ SỐ KHÔ HẠN NHIỆT ĐỘ THỰC VẬT (TVDI) - TP. HỒ CHÍ MINH';
+  const getTitleForMode = (mode) => {
+    if (mode === 'boundary') {
+      return 'BẢN ĐỒ RANH GIỚI HÀNH CHÍNH 167 PHƯỜNG/XÃ - TP. HỒ CHÍ MINH';
+    }
+    return selectedIndicator === 'LST'
+      ? 'BẢN ĐỒ PHÂN BỐ NHIỆT ĐỘ BỀ MẶT ĐẤT (LST) - TP. HỒ CHÍ MINH'
+      : selectedIndicator === 'NDVI'
+      ? 'BẢN ĐỒ CHỈ SỐ KHÔNG GIAN THỰC VẬT (NDVI) - TP. HỒ CHÍ MINH'
+      : 'BẢN ĐỒ CHỈ SỐ KHÔ HẠN NHIỆT ĐỘ THỰC VẬT (TVDI) - TP. HỒ CHÍ MINH';
+  };
 
-  const sourceLabel = isForecastView
-    ? `Dự báo AI (${modelLabel}) từ chuỗi GEE (2021–2025)`
-    : 'Landsat 8/9 & GEE (2021–2025)';
-  const subtitleText = `Phạm vi hành chính: 167 Phường/Xã | Nguồn dữ liệu: ${sourceLabel} | Thời điểm: ${currentDate}`;
+  const getSubtitleForMode = (mode) => {
+    if (mode === 'boundary') {
+      return `Phạm vi hành chính: 167 Phường/Xã đất liền (6.612,78 km²) | Chuẩn PostGIS WGS-84 / VN-2000`;
+    }
+    const sourceLabel = isForecastView
+      ? `Dự báo AI (${modelLabel}) từ chuỗi GEE (2021–2025)`
+      : 'Landsat 8/9 & GEE (2021–2025)';
+    return `Phạm vi hành chính: 167 Phường/Xã | Nguồn dữ liệu: ${sourceLabel} | Thời điểm: ${currentDate}`;
+  };
+
+  // Xuất ảnh PNG độ phân giải cao chuẩn A4 ngang (2400 x 1700) cho cả 2 chế độ: Chỉ ranh giới & Có thang màu
+  const handleDownloadPng = (exportMode) => {
+    const W = 2400;
+    const H = 1700;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const isBound = exportMode === 'boundary';
+    const tiers = LEGEND_TIERS[selectedIndicator] || LEGEND_TIERS.LST;
+
+    // 1. Nền trắng & khung đôi chuẩn đồ bản
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(36, 36, W - 72, H - 72);
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(48, 48, W - 96, H - 96);
+
+    // 2. Quốc hiệu & Tiêu đề bản đồ
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#475569';
+    ctx.font = 'bold 24px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('ỦY BAN NHÂN DÂN THÀNH PHỐ HỒ CHÍ MINH', W / 2, 98);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 34px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(getTitleForMode(exportMode), W / 2, 146);
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = '22px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(getSubtitleForMode(exportMode), W / 2, 184);
+
+    // 3. Khung bản đồ bên trái
+    const mapX = 88;
+    const mapY = 224;
+    const mapW = 1620;
+    const mapH = 1280;
+
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(mapX, mapY, mapW, mapH);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 2.2;
+    ctx.strokeRect(mapX, mapY, mapW, mapH);
+
+    // Lưới tọa độ mờ
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(mapX, mapY, mapW, mapH);
+    ctx.clip();
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([8, 8]);
+    for (let gx = mapX + 160; gx < mapX + mapW; gx += 160) {
+      ctx.beginPath();
+      ctx.moveTo(gx, mapY);
+      ctx.lineTo(gx, mapY + mapH);
+      ctx.stroke();
+    }
+    for (let gy = mapY + 160; gy < mapY + mapH; gy += 160) {
+      ctx.beginPath();
+      ctx.moveTo(mapX, gy);
+      ctx.lineTo(mapX + mapW, gy);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // Vẽ 167 đa giác phường/xã từ đường SVG đã chiếu chuẩn
+    const scaleMap = Math.min(mapW / 800, mapH / 620);
+    const offX = mapX + (mapW - 800 * scaleMap) / 2;
+    const offY = mapY + (mapH - 620 * scaleMap) / 2;
+    ctx.translate(offX, offY);
+    ctx.scale(scaleMap, scaleMap);
+
+    paths.forEach((p) => {
+      const pathObj = new Path2D(p.d);
+      if (isBound) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fill(pathObj);
+        ctx.strokeStyle = '#be123c';
+        ctx.lineWidth = 1.65;
+        ctx.lineJoin = 'round';
+        ctx.stroke(pathObj);
+      } else {
+        ctx.globalAlpha = 0.92;
+        ctx.fillStyle = p.fill;
+        ctx.fill(pathObj);
+        ctx.globalAlpha = 1.0;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 0.85;
+        ctx.lineJoin = 'round';
+        ctx.stroke(pathObj);
+      }
+    });
+    ctx.restore();
+
+    // Tọa độ viền bản đồ
+    ctx.fillStyle = '#334155';
+    ctx.font = 'bold 18px "Consolas", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(ticks.lngLeft, mapX + mapW * 0.16, mapY - 10);
+    ctx.fillText(ticks.lngMid, mapX + mapW * 0.5, mapY - 10);
+    ctx.fillText(ticks.lngRight, mapX + mapW * 0.84, mapY - 10);
+
+    ctx.textAlign = 'right';
+    ctx.fillText(ticks.latTop, mapX - 8, mapY + mapH * 0.16);
+    ctx.fillText(ticks.latMid, mapX - 8, mapY + mapH * 0.5);
+    ctx.fillText(ticks.latBottom, mapX - 8, mapY + mapH * 0.84);
+
+    // La bàn Bắc (góc trên phải khung bản đồ)
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 26px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('N', mapX + mapW - 56, mapY + 52);
+    ctx.font = 'bold 34px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('▲', mapX + mapW - 56, mapY + 86);
+
+    // Thước tỷ lệ (góc dưới trái khung bản đồ)
+    const sbX = mapX + 28;
+    const sbY = mapY + mapH - 68;
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fillRect(sbX - 10, sbY - 14, 340, 68);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(sbX - 10, sbY - 14, 340, 68);
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = i % 2 === 0 ? '#0f172a' : '#ffffff';
+      ctx.fillRect(sbX + i * 76, sbY, 76, 12);
+      ctx.strokeStyle = '#0f172a';
+      ctx.strokeRect(sbX + i * 76, sbY, 76, 12);
+    }
+    ctx.fillStyle = '#334155';
+    ctx.font = 'bold 16px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'left';
+    scaleBar.steps.forEach((km, idx) => {
+      const txt = idx === scaleBar.steps.length - 1 ? `${km} km` : String(km);
+      ctx.fillText(txt, sbX + idx * 72, sbY + 32);
+    });
+    ctx.font = '15px "Segoe UI", Arial, sans-serif';
+    ctx.fillStyle = '#64748b';
+    ctx.fillText(scaleBar.ratioText, sbX, sbY + 50);
+
+    // 4. Cột chú giải & thông tin bên phải
+    const sideX = mapX + mapW + 32;
+    const sideW = W - sideX - 82;
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2;
+    ctx.fillRect(sideX, mapY, sideW, 680);
+    ctx.strokeRect(sideX, mapY, sideW, 680);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 24px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(isBound ? 'CHÚ GIẢI RANH GIỚI HÀNH CHÍNH' : 'CHÚ GIẢI THANG MÀU (GEE)', sideX + 24, mapY + 46);
+
+    ctx.fillStyle = '#64748b';
+    ctx.font = '20px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(
+      isBound
+        ? 'Lớp hành chính 167 Phường/Xã (không thang màu)'
+        : selectedIndicator === 'LST'
+          ? 'Nhiệt độ bề mặt đất LST (°C)'
+          : selectedIndicator === 'NDVI'
+            ? 'Chỉ số thực vật chuẩn hóa (NDVI)'
+            : 'Chỉ số khô hạn nhiệt - thực vật (TVDI)',
+      sideX + 24,
+      mapY + 80
+    );
+
+    if (isBound) {
+      // Chú giải bản đồ ranh giới
+      ctx.strokeStyle = '#be123c';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(sideX + 26, mapY + 145);
+      ctx.lineTo(sideX + 86, mapY + 145);
+      ctx.stroke();
+      ctx.fillStyle = '#1e293b';
+      ctx.font = '20px "Segoe UI", Arial, sans-serif';
+      ctx.fillText('Ranh giới 167 Phường/Xã TP.HCM', sideX + 102, mapY + 152);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(sideX + 26, mapY + 185, 60, 34);
+      ctx.strokeStyle = '#be123c';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(sideX + 26, mapY + 185, 60, 34);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillText('Đơn vị hành chính cấp xã đất liền', sideX + 102, mapY + 209);
+
+      ctx.fillStyle = '#475569';
+      ctx.font = '19px "Segoe UI", Arial, sans-serif';
+      ctx.fillText('• Không tính huyện đảo Côn Đảo', sideX + 26, mapY + 275);
+      ctx.fillText('• Tổng diện tích: 6.612,78 km²', sideX + 26, mapY + 310);
+      ctx.fillText('• Nguồn ranh giới: PostGIS KHU_VUC', sideX + 26, mapY + 345);
+    } else {
+      tiers.forEach((tier, idx) => {
+        const ty = mapY + 118 + idx * 66;
+        ctx.fillStyle = tier.color;
+        ctx.fillRect(sideX + 24, ty, 52, 34);
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(sideX + 24, ty, 52, 34);
+
+        ctx.fillStyle = '#1e293b';
+        ctx.font = '20px "Segoe UI", Arial, sans-serif';
+        ctx.fillText(tier.label, sideX + 92, ty + 24);
+      });
+    }
+
+    // Khung Thông tin biên tập
+    const metaY = mapY + 710;
+    const metaH = mapH - 710;
+    ctx.fillStyle = '#f8fafc';
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2;
+    ctx.fillRect(sideX, metaY, sideW, metaH);
+    ctx.strokeRect(sideX, metaY, sideW, metaH);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 24px "Segoe UI", Arial, sans-serif';
+    ctx.fillText('THÔNG TIN BIÊN TẬP', sideX + 24, metaY + 46);
+
+    const metaItems = [
+      ['Hệ quy chiếu:', 'VN-2000 / WGS-84'],
+      ['Kinh tuyến trục:', "105°45', múi 3°"],
+      ['Nguồn dữ liệu:', isBound ? 'Ranh giới PostGIS 167 P/X' : (isForecastView ? `Dự báo AI (${modelLabel})` : 'Landsat 8/9 TIRS & OLI')],
+      ['Đơn vị hành chính:', '167 Phường/Xã TP.HCM'],
+      ['Nền tảng xử lý:', 'Google Earth Engine & AI'],
+      ['Đơn vị thực hiện:', 'Nhóm Đồ Án WebGIS LST'],
+    ];
+    metaItems.forEach(([k, v], idx) => {
+      const ry = metaY + 104 + idx * 72;
+      ctx.fillStyle = '#64748b';
+      ctx.font = '20px "Segoe UI", Arial, sans-serif';
+      ctx.fillText(k, sideX + 24, ry);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 20px "Segoe UI", Arial, sans-serif';
+      ctx.fillText(v, sideX + 220, ry);
+    });
+
+    // 5. Footer
+    ctx.fillStyle = '#64748b';
+    ctx.font = '20px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('Hệ thống WebGIS Dự báo Nhiệt độ Bề mặt Đất (LST) & Đảo nhiệt Đô thị TP. Hồ Chí Minh', 88, H - 78);
+    ctx.textAlign = 'right';
+    ctx.fillText(`Ngày xuất bản: ${publishDate}`, W - 82, H - 78);
+
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = isBound
+        ? `ban_do_ranh_gioi_167_phuong_hcm_${currentDate || '2025'}.png`
+        : `ban_do_phan_vung_${selectedIndicator.toLowerCase()}_hcm_${currentDate || '2025'}.png`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }, 'image/png');
+  };
+
+  const titleText = getTitleForMode(frameMode);
+  const subtitleText = getSubtitleForMode(frameMode);
 
   return (
     <AnimatePresence>
-      <div className="map-frame-backdrop" onClick={onClose}>
+      <div className="map-frame-backdrop" onClick={handleClose}>
         <motion.div
           className="map-frame-modal"
           initial={{ scale: 0.92, opacity: 0 }}
@@ -231,16 +551,72 @@ export default function MapFrameModal({
           onClick={e => e.stopPropagation()}
         >
           {/* Action Toolbar */}
-          <div className="map-frame-actions no-print">
-            <span className="map-frame-tag">
-              📐 Chế độ Khung Bản đồ Chuẩn Đồ bản A4 (Trực quan hóa ranh giới thực tế, in ấn & xuất báo cáo)
-            </span>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <button className="map-frame-print-btn" onClick={handlePrint}>
-                <Printer size={15} />
-                <span>In Bản Đồ / Lưu PDF</span>
+          <div className="map-frame-actions no-print" style={{ flexWrap: 'wrap', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <span className="map-frame-tag">
+                📐 Khung Bản đồ A4
+              </span>
+              <div style={{ display: 'inline-flex', background: '#e2e8f0', padding: '3px', borderRadius: '8px', gap: '4px' }}>
+                <button
+                  type="button"
+                  onClick={() => setOverrideMode('boundary')}
+                  style={{
+                    border: 0,
+                    padding: '5px 10px',
+                    borderRadius: '6px',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    background: isBoundaryOnly ? '#be123c' : 'transparent',
+                    color: isBoundaryOnly ? '#ffffff' : '#334155',
+                  }}
+                >
+                  Ảnh 1: Chỉ ranh giới (167 P/X)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOverrideMode('heatmap')}
+                  style={{
+                    border: 0,
+                    padding: '5px 10px',
+                    borderRadius: '6px',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    background: !isBoundaryOnly ? '#0891b2' : 'transparent',
+                    color: !isBoundaryOnly ? '#ffffff' : '#334155',
+                  }}
+                >
+                  Ảnh 2: Thang màu {selectedIndicator}
+                </button>
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="map-frame-print-btn"
+                style={{ background: '#be123c' }}
+                onClick={() => handleDownloadPng('boundary')}
+                title="Tải ảnh PNG bản đồ chỉ có ranh giới 167 phường/xã"
+              >
+                <Download size={14} />
+                <span>Tải Ảnh 1 (Ranh giới .PNG)</span>
               </button>
-              <button className="map-frame-close-btn" onClick={onClose}>
+              <button
+                type="button"
+                className="map-frame-print-btn"
+                style={{ background: '#0891b2' }}
+                onClick={() => handleDownloadPng('heatmap')}
+                title={`Tải ảnh PNG bản đồ phân vùng ${selectedIndicator} có thang màu`}
+              >
+                <Download size={14} />
+                <span>Tải Ảnh 2 (Thang màu .PNG)</span>
+              </button>
+              <button className="map-frame-print-btn" onClick={handlePrint} title="In hoặc lưu PDF theo chế độ đang xem">
+                <Printer size={15} />
+                <span>In / PDF</span>
+              </button>
+              <button className="map-frame-close-btn" onClick={handleClose}>
                 <X size={16} />
               </button>
             </div>
@@ -296,13 +672,13 @@ export default function MapFrameModal({
                             <path
                               key={p.id}
                               d={p.d}
-                              fill={p.fill}
-                              stroke="#ffffff"
-                              strokeWidth="0.8"
+                              fill={isBoundaryOnly ? '#ffffff' : p.fill}
+                              stroke={isBoundaryOnly ? '#be123c' : '#ffffff'}
+                              strokeWidth={isBoundaryOnly ? '1.5' : '0.8'}
                               strokeLinejoin="round"
-                              opacity="0.92"
+                              opacity={isBoundaryOnly ? '1' : '0.92'}
                             >
-                              <title>{`${p.name}: ${p.val}`}</title>
+                              <title>{isBoundaryOnly ? `${p.name}` : `${p.name}: ${p.val}`}</title>
                             </path>
                           ))}
                         </g>
@@ -328,130 +704,48 @@ export default function MapFrameModal({
 
                   {/* Cột chú giải đồ bản (Cartographic Legend Panel) */}
                   <div className="a4-sidebar-legend">
-                    {/* Khung chú giải thang màu chuẩn GEE 8 mức */}
-                    <div className="a4-legend-box">
-                      <h4 className="a4-legend-title">CHÚ GIẢI THANG MÀU (GEE)</h4>
-                      <p className="a4-legend-sub">
-                        {selectedIndicator === 'LST'
-                          ? 'Nhiệt độ bề mặt đất LST (°C)'
-                          : selectedIndicator === 'NDVI'
-                          ? 'Chỉ số thực vật chuẩn hóa (NDVI)'
-                          : 'Chỉ số khô hạn nhiệt - thực vật (TVDI)'}
-                      </p>
-
-                      <div className="a4-legend-list">
-                        {selectedIndicator === 'LST' && (
-                          <>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#0000FF' }} />
-                              <span className="legend-desc">&lt; 28.0 °C (Rất mát mẻ)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#0066FF' }} />
-                              <span className="legend-desc">28.0 - 30.0 °C (Mát mẻ, nhiều cây)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#00FFFF' }} />
-                              <span className="legend-desc">30.0 - 32.0 °C (Dễ chịu, ven sông)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#00FF00' }} />
-                              <span className="legend-desc">32.0 - 34.0 °C (Nhiệt độ ổn định)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#FFFF00' }} />
-                              <span className="legend-desc">34.0 - 35.5 °C (Ấm nóng vừa)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#FFCC00' }} />
-                              <span className="legend-desc">35.5 - 37.0 °C (Nóng, bê tông hóa)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#FF6600' }} />
-                              <span className="legend-desc">37.0 - 38.5 °C (Rất nóng, UHI)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#FF0000' }} />
-                              <span className="legend-desc">&ge; 38.5 °C (Đảo nhiệt cực nóng)</span>
-                            </div>
-                          </>
-                        )}
-
-                        {selectedIndicator === 'NDVI' && (
-                          <>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#FF0000' }} />
-                              <span className="legend-desc">&lt; 0.15 (Bê tông hóa dày đặc)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#FF7F00' }} />
-                              <span className="legend-desc">0.15 - 0.25 (Thực vật rất thưa)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#FFFF00' }} />
-                              <span className="legend-desc">0.25 - 0.35 (Thảm cỏ thưa / Đất trống)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#ADFF2F' }} />
-                              <span className="legend-desc">0.35 - 0.45 (Cây bụi đô thị)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#00FF00' }} />
-                              <span className="legend-desc">0.45 - 0.55 (Cây xanh trung bình)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#00FFFF' }} />
-                              <span className="legend-desc">0.55 - 0.65 (Thảm cây xanh tốt)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#007FFF' }} />
-                              <span className="legend-desc">0.65 - 0.75 (Rừng rậm rạp)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#0000FF' }} />
-                              <span className="legend-desc">&ge; 0.75 (Rừng sinh thái / Nước)</span>
-                            </div>
-                          </>
-                        )}
-
-                        {selectedIndicator === 'TVDI' && (
-                          <>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#066b00' }} />
-                              <span className="legend-desc">&lt; 0.25 (Rất ẩm ướt / Đủ nước)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#0bc400' }} />
-                              <span className="legend-desc">0.25 - 0.35 (Ẩm ướt / Đất ngập triều)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#0ce100' }} />
-                              <span className="legend-desc">0.35 - 0.45 (Đủ ẩm / Thoát nước tốt)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#00ff00' }} />
-                              <span className="legend-desc">0.45 - 0.55 (Bình thường / Cân bằng ẩm)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#ffff00' }} />
-                              <span className="legend-desc">0.55 - 0.65 (Bắt đầu khô hạn)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#ffcc00' }} />
-                              <span className="legend-desc">0.65 - 0.75 (Khô hạn vừa)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#ff6600' }} />
-                              <span className="legend-desc">0.75 - 0.85 (Khô hạn cao)</span>
-                            </div>
-                            <div className="a4-legend-item">
-                              <span className="legend-chip" style={{ background: '#ff0000' }} />
-                              <span className="legend-desc">&ge; 0.85 (Khô hạn đặc biệt gay gắt)</span>
-                            </div>
-                          </>
-                        )}
+                    {isBoundaryOnly ? (
+                      <div className="a4-legend-box">
+                        <h4 className="a4-legend-title">CHÚ GIẢI RANH GIỚI HÀNH CHÍNH</h4>
+                        <p className="a4-legend-sub">
+                          Bản đồ ranh giới 167 Phường/Xã đất liền TP.HCM (bỏ thang màu nhiệt)
+                        </p>
+                        <div className="a4-legend-list">
+                          <div className="a4-legend-item">
+                            <span style={{ display: 'inline-block', width: '28px', height: '4px', background: '#be123c', borderRadius: '2px', flexShrink: 0 }} />
+                            <span className="legend-desc">Ranh giới hành chính cấp Phường/Xã</span>
+                          </div>
+                          <div className="a4-legend-item">
+                            <span className="legend-chip" style={{ background: '#ffffff', border: '2px solid #be123c' }} />
+                            <span className="legend-desc">Đơn vị hành chính (167 phường/xã)</span>
+                          </div>
+                          <div style={{ fontSize: '12px', color: '#475569', marginTop: '6px', lineHeight: 1.5 }}>
+                            • Không tính huyện đảo Côn Đảo<br />
+                            • Tổng diện tích đất liền: <b>6.612,78 km²</b>
+                          </div>
+                        </div>
                       </div>
-                    </div>
+                    ) : (
+                      <div className="a4-legend-box">
+                        <h4 className="a4-legend-title">CHÚ GIẢI THANG MÀU (GEE)</h4>
+                        <p className="a4-legend-sub">
+                          {selectedIndicator === 'LST'
+                            ? 'Nhiệt độ bề mặt đất LST (°C)'
+                            : selectedIndicator === 'NDVI'
+                            ? 'Chỉ số thực vật chuẩn hóa (NDVI)'
+                            : 'Chỉ số khô hạn nhiệt - thực vật (TVDI)'}
+                        </p>
+
+                        <div className="a4-legend-list">
+                          {(LEGEND_TIERS[selectedIndicator] || LEGEND_TIERS.LST).map((tier, idx) => (
+                            <div key={idx} className="a4-legend-item">
+                              <span className="legend-chip" style={{ background: tier.color }} />
+                              <span className="legend-desc">{tier.label}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Khung thông tin kỹ thuật biên tập bản đồ */}
                     <div className="a4-meta-box">
@@ -466,7 +760,7 @@ export default function MapFrameModal({
                       </div>
                       <div className="a4-meta-row">
                         <span className="a4-meta-k">Nguồn dữ liệu:</span>
-                        <span className="a4-meta-v">{isForecastView ? `Dự báo AI (${modelLabel})` : 'Landsat 8/9 TIRS & OLI'}</span>
+                        <span className="a4-meta-v">{isBoundaryOnly ? 'Ranh giới PostGIS 167 P/X' : (isForecastView ? `Dự báo AI (${modelLabel})` : 'Landsat 8/9 TIRS & OLI')}</span>
                       </div>
                       <div className="a4-meta-row">
                         <span className="a4-meta-k">Đơn vị hành chính:</span>

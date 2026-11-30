@@ -400,6 +400,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
   // Tab Nạp dữ liệu & Tiền xử lý State
   const [datasetsList, setDatasetsList] = useState([]);
+  const [selectedDatasetId, setSelectedDatasetId] = useState(1);
   const [tienXuLyList, setTienXuLyList] = useState([]);
   const [prepDistrict, setPrepDistrict] = useState('Quận 1');
   const [prepMissing, setPrepMissing] = useState('Noi_suy_tuyen_tinh');
@@ -934,11 +935,14 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
     provinceLayerRef.current.addLayer(layer);
   }, [geoProvinces, showProvinces, activeTab]);
 
-  // Districts of TP.HCM (167 đơn vị hành chính sau sáp nhập - Khi tắt ranh giới: lấy LST/NDVI/TVDI trung bình toàn thành phố, bản đồ đồng nhất)
+  // Districts of TP.HCM (167 đơn vị hành chính sau sáp nhập)
+  // - showDistricts=true, showWardBorders=true: tô màu 8 bậc + viền phường
+  // - showDistricts=true, showWardBorders=false: tô đồng nhất toàn TP
+  // - showDistricts=false, showWardBorders=true: bỏ thang màu nhiệt, chỉ hiển thị ranh giới 167 phường đậm nổi bật
   useEffect(() => {
     if (!mapInstanceRef.current || !districtLayerRef.current) return;
     districtLayerRef.current.clearLayers();
-    if (!showDistricts || !geoDistricts) return;
+    if (!geoDistricts || (!showDistricts && !showWardBorders)) return;
 
     // Các chỉ số trung bình của Toàn TP.HCM tại mốc thời gian đang chọn
     const avgLst = currentDateInfo?.avg_lst != null ? Number(currentDateInfo.avg_lst) : 35.49;
@@ -966,63 +970,87 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
       }
     });
 
-    const layer = L.geoJSON(geoDistricts, {
-      pane: 'districtPane',
-      style: (f) => {
-        // KHI TẮT RANH GIỚI PHƯỜNG/XÃ: Toàn bộ bản đồ hiển thị màu trung bình của toàn thành phố, không viền ("map thấy hệt")
-        if (!showWardBorders) {
-          return {
-            stroke: false,
-            weight: 0,
-            opacity: 0,
-            fillColor: cityFillColor,
-            fillOpacity: 0.85
-          };
-        }
+    const getWardMatch = (info) => {
+      if (!thresholdFilter || !thresholdFilter.enabled || thresholdFilter.value === '' || thresholdFilter.value === null || thresholdFilter.value === undefined) {
+        return true;
+      }
+      const tVal = Number(thresholdFilter.value);
+      if (Number.isNaN(tVal)) return true;
+      const metricVal = thresholdFilter.metric === 'NDVI'
+        ? Number(info?.ndvi ?? 0)
+        : thresholdFilter.metric === 'TVDI'
+          ? Number(info?.tvdi ?? 0)
+          : Number(info?.gia_tri_lst ?? 0);
+      if (thresholdFilter.op === '>') return metricVal > tVal;
+      if (thresholdFilter.op === '>=') return metricVal >= tVal;
+      if (thresholdFilter.op === '<') return metricVal < tVal;
+      if (thresholdFilter.op === '<=') return metricVal <= tVal;
+      return true;
+    };
 
-        const p = f.properties;
-        const info = lstByKhuVuc[p.id];
-        let fillColor = '#38bdf8';
-        if (info) {
-          if (selectedIndicator === 'LST') {
-            fillColor = getLSTColor(Number(info.gia_tri_lst));
-          } else if (selectedIndicator === 'NDVI') {
-            fillColor = getNDVIColor(Number(info.ndvi));
-          } else if (selectedIndicator === 'TVDI') {
-            fillColor = getTVDIColor(Number(info.tvdi));
-          }
-        }
-        // Kiểm tra điều kiện lọc ngưỡng
-        let isMatch = true;
-        if (thresholdFilter && thresholdFilter.enabled) {
-          const tVal = Number(thresholdFilter.value);
-          const metricVal = thresholdFilter.metric === 'NDVI' ? Number(info?.ndvi || 0) : thresholdFilter.metric === 'TVDI' ? Number(info?.tvdi || 0) : Number(info?.gia_tri_lst || 0);
-          if (thresholdFilter.op === '>') isMatch = metricVal > tVal;
-          else if (thresholdFilter.op === '>=') isMatch = metricVal >= tVal;
-          else if (thresholdFilter.op === '<') isMatch = metricVal < tVal;
-          else if (thresholdFilter.op === '<=') isMatch = metricVal <= tVal;
-        }
+    const getWardStyle = (f) => {
+      // KHI BẬT MÀU NHIỆT & TẮT RANH GIỚI PHƯỜNG/XÃ: Toàn bộ bản đồ hiển thị màu trung bình toàn TP, không viền
+      if (showDistricts && !showWardBorders) {
+        return {
+          stroke: false,
+          weight: 0,
+          opacity: 0,
+          fillColor: cityFillColor,
+          fillOpacity: 0.85
+        };
+      }
 
-        const strokeColor = isMatch
-          ? (selectedIndicator === 'NDVI' ? '#065f46' : selectedIndicator === 'TVDI' ? '#b45309' : '#0369a1')
-          : '#94a3b8';
+      const p = f.properties;
+      const info = lstByKhuVuc[p.id];
+      const isMatch = getWardMatch(info);
 
+      // KHI TẮT PHÂN VÙNG NHIỆT (!showDistricts): Bỏ hoàn toàn thang màu nhiệt, chỉ hiển thị ranh giới 167 phường đậm màu nổi bật
+      if (!showDistricts) {
         return {
           stroke: true,
-          color: strokeColor,
-          weight: isMatch ? 1.1 : 0.4,
-          opacity: isMatch ? 0.85 : 0.2,
-          fillColor: isMatch ? fillColor : '#e2e8f0',
-          fillOpacity: isMatch ? (info ? 0.72 : 0.20) : 0.1
+          color: isMatch ? '#be123c' : '#94a3b8',
+          weight: isMatch ? 2.4 : 0.9,
+          opacity: isMatch ? 0.96 : 0.35,
+          fillColor: '#ffffff',
+          fillOpacity: isMatch ? 0.04 : 0.01
         };
-      },
+      }
+
+      let fillColor = '#38bdf8';
+      if (info) {
+        if (selectedIndicator === 'LST') {
+          fillColor = getLSTColor(Number(info.gia_tri_lst));
+        } else if (selectedIndicator === 'NDVI') {
+          fillColor = getNDVIColor(Number(info.ndvi));
+        } else if (selectedIndicator === 'TVDI') {
+          fillColor = getTVDIColor(Number(info.tvdi));
+        }
+      }
+
+      const strokeColor = isMatch
+        ? (selectedIndicator === 'NDVI' ? '#065f46' : selectedIndicator === 'TVDI' ? '#b45309' : '#0369a1')
+        : '#94a3b8';
+
+      return {
+        stroke: true,
+        color: strokeColor,
+        weight: isMatch ? 1.1 : 0.4,
+        opacity: isMatch ? 0.85 : 0.2,
+        fillColor: isMatch ? fillColor : '#e2e8f0',
+        fillOpacity: isMatch ? (info ? 0.72 : 0.20) : 0.1
+      };
+    };
+
+    const layer = L.geoJSON(geoDistricts, {
+      pane: 'districtPane',
+      style: getWardStyle,
       onEachFeature: (f, lyr) => {
         const p = f.properties;
         const info = lstByKhuVuc[p.id];
         const loaiTxt = { PHUONG: 'Phường', XA: 'Xã', DAC_KHU: 'Đặc khu', PHUONG_XA: 'Phường/Xã' }[p.loai] || p.loai;
 
-        // KHI TẮT RANH GIỚI PHƯỜNG: Tooltip và Click hiển thị thông số Toàn TP.HCM
-        if (!showWardBorders) {
+        // KHI BẬT MÀU NHIỆT & TẮT RANH GIỚI PHƯỜNG: Tooltip và Click hiển thị thông số Toàn TP.HCM
+        if (showDistricts && !showWardBorders) {
           let valText = '';
           if (selectedIndicator === 'LST') {
             valText = `Nhiệt độ LST TB: <b style="color: #ea580c; font-size: 14px;">${avgLst.toFixed(1)} °C</b><br/>
@@ -1071,9 +1099,11 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
           return;
         }
 
-        // KHI BẬT RANH GIỚI PHƯỜNG: Tooltip & Click theo từng phường/xã cụ thể
+        // KHI BẬT RANH GIỚI PHƯỜNG (Cả có màu nhiệt lẫn chế độ chỉ ranh giới)
         let valText = '';
-        if (selectedIndicator === 'LST') {
+        if (!showDistricts) {
+          valText = `<span style="color: #be123c; font-weight: 600;">Ranh giới hành chính</span> · LST: <b>${info ? Number(info.gia_tri_lst).toFixed(1) + ' °C' : '--'}</b>`;
+        } else if (selectedIndicator === 'LST') {
           valText = `Nhiệt độ LST: <b style="color: #ea580c;">${info ? Number(info.gia_tri_lst).toFixed(1) + ' °C' : 'Chưa có'}</b>`;
         } else if (selectedIndicator === 'NDVI') {
           valText = `Chỉ số thực vật NDVI: <b style="color: #059669;">${info ? Number(info.ndvi).toFixed(3) : 'Chưa có'}</b>`;
@@ -1083,28 +1113,21 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
         lyr.bindTooltip(
           `<div style="font-size: 13px; line-height: 1.4; color: #000000; background: #ffffff;">
-            <b style="color: #0891b2;">${p.name}</b> (${loaiTxt})<br/>
+            <b style="color: ${!showDistricts ? '#be123c' : '#0891b2'};">${p.name}</b> (${loaiTxt})<br/>
             <span>${valText}</span>
           </div>`,
           { className: 'glass-panel', sticky: true }
         );
 
-        lyr.on('mouseover', () => lyr.setStyle({ fillOpacity: 0.88, stroke: true, weight: 2.2, color: '#f59e0b' }));
-        lyr.on('mouseout', () => {
-          let fillColor = '#38bdf8';
-          if (info) {
-            if (selectedIndicator === 'LST') fillColor = getLSTColor(Number(info.gia_tri_lst));
-            else if (selectedIndicator === 'NDVI') fillColor = getNDVIColor(Number(info.ndvi));
-            else if (selectedIndicator === 'TVDI') fillColor = getTVDIColor(Number(info.tvdi));
+        lyr.on('mouseover', () => {
+          if (!showDistricts) {
+            lyr.setStyle({ fillOpacity: 0.16, fillColor: '#ffe4e6', stroke: true, weight: 3.2, color: '#ea580c' });
+          } else {
+            lyr.setStyle({ fillOpacity: 0.88, stroke: true, weight: 2.2, color: '#f59e0b' });
           }
-          const defaultStroke = selectedIndicator === 'NDVI' ? '#065f46' : selectedIndicator === 'TVDI' ? '#b45309' : '#0369a1';
-          lyr.setStyle({
-            stroke: true,
-            fillOpacity: info ? 0.68 : 0.20,
-            weight: 0.9,
-            color: defaultStroke,
-            fillColor: fillColor
-          });
+        });
+        lyr.on('mouseout', () => {
+          lyr.setStyle(getWardStyle(f));
         });
 
         // Lưu tham chiếu layer theo id để điều hướng từ Dropdown/Search
@@ -1267,7 +1290,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
           ...headers
         },
         body: JSON.stringify({
-          ma_dataset: 1,
+          ma_dataset: Number(selectedDatasetId) || 1,
           ma_model: Number(selectedModelId),
           cach_xu_ly_thieu: missingStrategy,
           cach_xu_ly_nhieu: outlierStrategy,
@@ -1361,7 +1384,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
           ...getAuthHeaders()
         },
         body: JSON.stringify({
-          ma_dataset: 1,
+          ma_dataset: Number(selectedDatasetId) || 1,
           cach_xu_ly_thieu: prepMissing,
           cach_xu_ly_nhieu: prepOutlier,
           phuong_phap_chuan_hoa: prepNorm,
@@ -1421,7 +1444,10 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
       if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Lỗi nạp CSV');
       setCsvReport(data.report);
       setPrepAlert({ type: 'success', msg: `✅ ${data.message}` });
-      if (!validateOnly) loadDatasets();
+      if (!validateOnly) {
+        if (data.ma_dataset) setSelectedDatasetId(Number(data.ma_dataset));
+        loadDatasets();
+      }
     } catch (err) {
       setPrepAlert({ type: 'error', msg: err.message });
     } finally {
@@ -1468,7 +1494,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
     setPrepAlert(null);
     try {
       const q = new URLSearchParams({
-        ma_dataset: '1',
+        ma_dataset: String(selectedDatasetId || 1),
         cach_xu_ly_thieu: prepMissing,
         cach_xu_ly_nhieu: prepOutlier,
         phuong_phap_chuan_hoa: prepNorm,
@@ -1755,6 +1781,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                 onSelectWard={(w) => handleSelectWard(w.id || w.ma_khu_vuc)}
                 thresholdFilter={thresholdFilter}
                 showBorders={showWardBorders}
+                showHeatColors={showDistricts}
                 currentDateInfo={currentDateInfo}
                 resetViewTrigger={reset3dTrigger}
               />
@@ -1772,54 +1799,63 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
               <span>0 — 5 — 10 km</span>
             </div>
             <div className="in-map-legend">
-              <span className="in-map-legend-title">
-                {selectedIndicator === 'LST' ? 'Thang nhiệt LST (°C):' : selectedIndicator === 'NDVI' ? 'Thang NDVI:' : 'Thang TVDI:'}
-              </span>
-              <div className="in-map-legend-gradient">
-                <div
-                  className="legend-grad-bar"
-                  style={{
-                    background: selectedIndicator === 'LST'
-                      ? 'linear-gradient(90deg, #0000FF 0%, #0066FF 14.3%, #00FFFF 28.6%, #00FF00 42.9%, #FFFF00 57.1%, #FFCC00 71.4%, #FF6600 85.7%, #FF0000 100%)'
-                      : selectedIndicator === 'NDVI'
-                        ? 'linear-gradient(90deg, #FF0000 0%, #FF7F00 14.3%, #FFFF00 28.6%, #ADFF2F 42.9%, #00FF00 57.1%, #00FFFF 71.4%, #007FFF 85.7%, #0000FF 100%)'
-                        : 'linear-gradient(90deg, #066b00 0%, #0bc400 14.3%, #0ce100 28.6%, #00ff00 42.9%, #ffff00 57.1%, #ffcc00 71.4%, #ff6600 85.7%, #ff0000 100%)'
-                  }}
-                />
-                <div className="legend-grad-ticks">
-                  {selectedIndicator === 'LST' ? (
-                    <>
-                      <span>&lt;28°</span>
-                      <span>30°</span>
-                      <span>32°</span>
-                      <span>34°</span>
-                      <span>35.5°</span>
-                      <span>37°</span>
-                      <span>&gt;38.5°C</span>
-                    </>
-                  ) : selectedIndicator === 'NDVI' ? (
-                    <>
-                      <span>&lt;0.15</span>
-                      <span>0.25</span>
-                      <span>0.35</span>
-                      <span>0.45</span>
-                      <span>0.55</span>
-                      <span>0.65</span>
-                      <span>&gt;0.75</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>&lt;0.25</span>
-                      <span>0.35</span>
-                      <span>0.45</span>
-                      <span>0.55</span>
-                      <span>0.65</span>
-                      <span>0.75</span>
-                      <span>&gt;0.85</span>
-                    </>
-                  )}
+              {showDistricts ? (
+                <>
+                  <span className="in-map-legend-title">
+                    {selectedIndicator === 'LST' ? 'Thang nhiệt LST (°C):' : selectedIndicator === 'NDVI' ? 'Thang NDVI:' : 'Thang TVDI:'}
+                  </span>
+                  <div className="in-map-legend-gradient">
+                    <div
+                      className="legend-grad-bar"
+                      style={{
+                        background: selectedIndicator === 'LST'
+                          ? 'linear-gradient(90deg, #0000FF 0%, #0066FF 14.3%, #00FFFF 28.6%, #00FF00 42.9%, #FFFF00 57.1%, #FFCC00 71.4%, #FF6600 85.7%, #FF0000 100%)'
+                          : selectedIndicator === 'NDVI'
+                            ? 'linear-gradient(90deg, #FF0000 0%, #FF7F00 14.3%, #FFFF00 28.6%, #ADFF2F 42.9%, #00FF00 57.1%, #00FFFF 71.4%, #007FFF 85.7%, #0000FF 100%)'
+                            : 'linear-gradient(90deg, #066b00 0%, #0bc400 14.3%, #0ce100 28.6%, #00ff00 42.9%, #ffff00 57.1%, #ffcc00 71.4%, #ff6600 85.7%, #ff0000 100%)'
+                      }}
+                    />
+                    <div className="legend-grad-ticks">
+                      {selectedIndicator === 'LST' ? (
+                        <>
+                          <span>&lt;28°</span>
+                          <span>30°</span>
+                          <span>32°</span>
+                          <span>34°</span>
+                          <span>35.5°</span>
+                          <span>37°</span>
+                          <span>&gt;38.5°C</span>
+                        </>
+                      ) : selectedIndicator === 'NDVI' ? (
+                        <>
+                          <span>&lt;0.15</span>
+                          <span>0.25</span>
+                          <span>0.35</span>
+                          <span>0.45</span>
+                          <span>0.55</span>
+                          <span>0.65</span>
+                          <span>&gt;0.75</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>&lt;0.25</span>
+                          <span>0.35</span>
+                          <span>0.45</span>
+                          <span>0.55</span>
+                          <span>0.65</span>
+                          <span>0.75</span>
+                          <span>&gt;0.85</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', fontWeight: 700, color: '#be123c' }}>
+                  <span style={{ display: 'inline-block', width: '18px', height: '3px', background: '#be123c', borderRadius: '2px' }} />
+                  <span>Chỉ hiển thị ranh giới 167 phường/xã (đã bỏ thang màu {selectedIndicator})</span>
                 </div>
-              </div>
+              )}
             </div>
           </div>
 
@@ -2007,13 +2043,27 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
             <div className="glass-panel">
               <div className="card-header">
                 <span className="card-title">
-                  <Thermometer size={14} color={selectedIndicator === 'NDVI' ? '#059669' : selectedIndicator === 'TVDI' ? '#ea580c' : '#f97316'} />
-                  {selectedIndicator === 'LST' ? 'Thang Đo Nhiệt Bề Mặt LST (°C)' :
-                    selectedIndicator === 'NDVI' ? 'Thang Đo Chỉ Số Thực Vật (NDVI)' :
-                      'Thang Đo Chỉ Số Khô Hạn (TVDI)'}
+                  <Thermometer size={14} color={!showDistricts ? '#be123c' : selectedIndicator === 'NDVI' ? '#059669' : selectedIndicator === 'TVDI' ? '#ea580c' : '#f97316'} />
+                  {!showDistricts
+                    ? 'Chế độ Ranh giới 167 Phường/Xã'
+                    : selectedIndicator === 'LST' ? 'Thang Đo Nhiệt Bề Mặt LST (°C)' :
+                      selectedIndicator === 'NDVI' ? 'Thang Đo Chỉ Số Thực Vật (NDVI)' :
+                        'Thang Đo Chỉ Số Khô Hạn (TVDI)'}
                 </span>
               </div>
               <div className="card-body">
+                {!showDistricts ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px', color: '#334155' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 10px', borderRadius: '8px', background: '#fff1f2', border: '1px solid #fecdd3' }}>
+                      <span style={{ display: 'inline-block', width: '24px', height: '4px', background: '#be123c', borderRadius: '2px', flexShrink: 0 }} />
+                      <span style={{ fontWeight: 700, color: '#9f1239' }}>Đang hiển thị chỉ ranh giới 167 phường/xã (đã tắt thang màu nhiệt)</span>
+                    </div>
+                    <span style={{ fontSize: '12px', color: '#64748b' }}>
+                      Tích lại <b>Bản đồ phân vùng nhiệt</b> bên trên để bật lại thang màu {selectedIndicator} trên cả 2D và 3D.
+                    </span>
+                  </div>
+                ) : (
+                  <>
                 <div
                   className="legend-bar"
                   style={{
@@ -2065,6 +2115,8 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       <span style={{ color: '#066b00', fontWeight: 600 }}>Rất ẩm / Đủ nước</span>
                       <span style={{ color: '#ff0000', fontWeight: 700 }}>Khô hạn gay gắt</span>
                     </div>
+                  </>
+                )}
                   </>
                 )}
               </div>
@@ -4058,6 +4110,16 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                   <section className="dsx-card">
                     <h2>Cấu hình</h2>
                     <div className="dsx-field">
+                      <label htmlFor="t-dataset">Bộ dữ liệu huấn luyện</label>
+                      <select id="t-dataset" className="dsx-select" value={selectedDatasetId} onChange={e => setSelectedDatasetId(Number(e.target.value))}>
+                        {datasetsList.length > 0 ? datasetsList.map(ds => (
+                          <option key={ds.ma_dataset} value={ds.ma_dataset}>
+                            #{ds.ma_dataset} · {ds.ten_dataset} ({(ds.so_ban_ghi ?? 0).toLocaleString()} dòng)
+                          </option>
+                        )) : <option value={1}>#1 · Bộ dữ liệu TP.HCM mặc định</option>}
+                      </select>
+                    </div>
+                    <div className="dsx-field">
                       <label htmlFor="t-model">Mô hình dự báo</label>
                       <select id="t-model" className="dsx-select" value={selectedModelId} onChange={e => setSelectedModelId(e.target.value)}>
                         {modelsList.map(m => <option key={m.ma_model} value={m.ma_model}>{m.ten_model} ({m.loai_model})</option>)}
@@ -4547,13 +4609,16 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                   <h2>1. Nạp dữ liệu <small>167 phường xã</small></h2>
 
                   <p className="dsx-text">
-                    Tệp mẫu nghiên cứu gồm <b>1.150 dòng</b>, chuỗi dữ liệu không gian – thời gian 167 phường/xã TP.HCM, các cột:
+                    Tệp mẫu chuẩn gồm bộ <b>10.020 dòng (167 phường/xã TP.HCM, 2021–2025)</b> khớp mã hành chính PostGIS và tệp thử nghiệm <b>1.150 dòng (10 trạm, 16 ngày)</b>, đủ 10 cột:
                     {' '}<span className="dsx-mono">ngay, kinh_do, vi_do, lst, ndvi, tvdi, luong_mua, do_am_dat, lop_phu_be_mat, ma_khu_vuc</span>.
                   </p>
 
                   <div className="dsx-row">
-                    <a className="dsx-btn primary" href="/dataset_lst_hcm_landsat_modis_2021_2025_nghiencuu.csv" download="dataset_lst_hcm_landsat_modis_2021_2025_nghiencuu.csv">
-                      <Download size={18} /> Tải CSV (86 KB)
+                    <a className="dsx-btn primary" href="/mau_du_lieu_lst_167_phuong_2021_2025.csv" download="mau_du_lieu_lst_167_phuong_2021_2025.csv">
+                      <Download size={18} /> Tải CSV 167 Phường (852 KB)
+                    </a>
+                    <a className="dsx-btn" href="/dataset_lst_hcm_landsat_modis_2021_2025_nghiencuu.csv" download="dataset_lst_hcm_landsat_modis_2021_2025_nghiencuu.csv">
+                      <Download size={18} /> Tải CSV 10 trạm (86 KB)
                     </a>
                     <button
                       type="button"
@@ -4857,7 +4922,17 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                     </div>
                   </div>
 
-                  <div className="dsx-row">
+                  <div className="dsx-row" style={{ gap: 16, flexWrap: 'wrap' }}>
+                    <div className="dsx-row" style={{ gap: 8 }}>
+                      <label htmlFor="prep-dataset" style={{ fontWeight: 600 }}>Bộ dữ liệu CSDL</label>
+                      <select id="prep-dataset" className="dsx-select" style={{ width: 220 }} value={selectedDatasetId} onChange={e => setSelectedDatasetId(Number(e.target.value))}>
+                        {datasetsList.length > 0 ? datasetsList.map(ds => (
+                          <option key={ds.ma_dataset} value={ds.ma_dataset}>
+                            #{ds.ma_dataset} · {ds.ten_dataset}
+                          </option>
+                        )) : <option value={1}>#1 · Bộ dữ liệu mặc định</option>}
+                      </select>
+                    </div>
                     <div className="dsx-row" style={{ gap: 8 }}>
                       <label htmlFor="train-end" style={{ fontWeight: 600 }}>Train đến năm</label>
                       <select id="train-end" className="dsx-select" style={{ width: 100 }} value={prepTrainEndYear} onChange={e => setPrepTrainEndYear(e.target.value)}>
@@ -4967,6 +5042,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
         currentDate={currentDateInfo.thoi_gian}
         geoDistricts={geoDistricts}
         khuVucLst={khuVucLst}
+        showHeatColors={showDistricts}
         isForecast={Boolean(currentDateInfo?.is_forecast)}
         forecastModel={currentDateInfo?.forecast_model || forecastModelName}
       />
