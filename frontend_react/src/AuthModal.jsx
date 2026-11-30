@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, User, Lock, Mail, Shield, AlertCircle, CheckCircle, ArrowRight } from 'lucide-react';
 
@@ -11,6 +11,14 @@ export default function AuthModal({ isOpen, onClose, initialMode = 'login', onAu
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setMode(initialMode || 'login');
+      setError('');
+      setSuccessMsg('');
+    }
+  }, [initialMode, isOpen]);
 
   if (!isOpen) return null;
 

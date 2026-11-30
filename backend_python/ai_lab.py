@@ -354,3 +354,288 @@ def run_experiment(
         "warnings": warnings,
         "details": details,
     }
+
+
+def generate_future_forecast(
+    df: pd.DataFrame,
+    model_name: str = "GCN-LSTM",
+    target_year: int = 2027,
+) -> Dict[str, Any]:
+    """
+    Huấn luyện mô hình AI trên toàn bộ chuỗi quan trắc (vd 2021-2025) và thực hiện
+    dự báo cuốn chiếu nhiều bước (recursive multi-step forecasting) theo từng tháng
+    đến hết tháng 12 của `target_year` cho tất cả khu vực hành chính.
+    """
+    import time
+    t0 = time.time()
+    if df is None or df.empty or len(df) < 30:
+        raise ValueError("Không đủ dữ liệu LST quan trắc để dự báo tương lai.")
+
+    d = df.copy()
+    d["date"] = pd.to_datetime(d["thoi_gian"])
+    d["ma_khu_vuc"] = pd.to_numeric(d["ma_khu_vuc"], errors="coerce")
+    d = d.dropna(subset=["ma_khu_vuc", "gia_tri_lst"]).copy()
+    d["ma_khu_vuc"] = d["ma_khu_vuc"].astype(int)
+    d["lst_raw"] = pd.to_numeric(d["gia_tri_lst"], errors="coerce")
+    for col, fallback in (("ndvi", 0.38), ("tvdi", 0.55)):
+        if col not in d.columns:
+            d[col] = fallback
+        d[col] = pd.to_numeric(d[col], errors="coerce")
+        d[col] = d[col].fillna(d[col].median() if d[col].notna().any() else fallback)
+
+    # Làm sạch ngoại lai (IQR, kẹp trong dải vật lý TP.HCM 18-48°C)
+    q1, q3 = d["lst_raw"].quantile(0.25), d["lst_raw"].quantile(0.75)
+    lo = max(18.0, float(q1 - 1.5 * (q3 - q1)))
+    hi = min(48.0, float(q3 + 1.5 * (q3 - q1)))
+    d["lst"] = d["lst_raw"].clip(lo, hi)
+
+    # Chuẩn hóa về mốc đầu tháng để nối tiếp liên tục sang các tháng tương lai
+    d["ym_date"] = d["date"].values.astype("datetime64[M]")
+    d = (
+        d.groupby(["ma_khu_vuc", "ym_date"], as_index=False)
+        .agg(
+            vi_do=("vi_do", "mean"),
+            kinh_do=("kinh_do", "mean"),
+            lst=("lst", "mean"),
+            ndvi=("ndvi", "mean"),
+            tvdi=("tvdi", "mean"),
+        )
+        .sort_values(["ma_khu_vuc", "ym_date"])
+        .reset_index(drop=True)
+    )
+    d["month"] = d["ym_date"].dt.month
+
+    last_obs_date = d["ym_date"].max()
+    start_fc_date = (last_obs_date + pd.DateOffset(months=1)).replace(day=1)
+    end_fc_date = pd.Timestamp(year=int(target_year), month=12, day=1)
+    if end_fc_date < start_fc_date:
+        raise ValueError(f"Năm dự báo ({target_year}) phải lớn hơn năm dữ liệu cuối ({last_obs_date.year}).")
+
+    future_dates = pd.date_range(start_fc_date, end_fc_date, freq="MS")
+
+    # Thống kê mùa vụ theo từng phường/xã & tháng (2021-2025)
+    clim_lst = d.groupby(["ma_khu_vuc", "month"])["lst"].mean().to_dict()
+    clim_ndvi = d.groupby(["ma_khu_vuc", "month"])["ndvi"].mean().to_dict()
+    clim_tvdi = d.groupby(["ma_khu_vuc", "month"])["tvdi"].mean().to_dict()
+    ward_mean_lst = d.groupby("ma_khu_vuc")["lst"].mean().to_dict()
+    global_mean_lst = float(d["lst"].mean())
+
+    wards_df = (
+        d.groupby("ma_khu_vuc", as_index=False)
+        .last()[["ma_khu_vuc", "vi_do", "kinh_do"]]
+        .sort_values("ma_khu_vuc")
+        .reset_index(drop=True)
+    )
+
+    name_upper = (model_name or "GCN-LSTM").strip().upper()
+    records: List[Dict[str, Any]] = []
+
+    if "LSTM" in name_upper or "GCN" in name_upper:
+        try:
+            import torch
+            import torch.nn as nn
+            from gcn_lstm_torch import build_adjacency, pivot_to_tensor, make_windows, GCNLSTM, _standardize_fit, _standardize_apply
+            model_label = "GCN-LSTM"
+        except Exception as e:
+            raise RuntimeError("Thiếu thư viện torch để chạy GCN-LSTM.") from e
+
+        gcn_df = d.rename(columns={"ym_date": "thoi_gian", "lst": "gia_tri_lst"}).copy()
+        gcn_df["month_sin"] = np.sin(2 * np.pi * gcn_df["month"] / 12.0)
+        gcn_df["month_cos"] = np.cos(2 * np.pi * gcn_df["month"] / 12.0)
+        gcn_df["luong_mua"] = 0.0
+        gcn_df["do_am_dat"] = 0.0
+
+        X, _, coords = pivot_to_tensor(gcn_df)
+        mean, std = _standardize_fit(X)
+        X_norm = _standardize_apply(X, mean, std)
+        a_hat = build_adjacency(coords, k=4)
+        seq_len = min(6, max(2, X.shape[0] // 4))
+        X_all, y_all = make_windows(X_norm, seq_len)
+
+        torch.manual_seed(SEED)
+        net = GCNLSTM(in_features=X.shape[-1], gcn_hidden=16, lstm_hidden=32)
+        a_hat_t = torch.tensor(a_hat, dtype=torch.float32)
+        opt = torch.optim.Adam(net.parameters(), lr=0.015)
+        loss_fn = nn.MSELoss()
+        X_t = torch.tensor(X_all, dtype=torch.float32)
+        y_t = torch.tensor(y_all, dtype=torch.float32)
+
+        net.train()
+        for _ in range(80):
+            opt.zero_grad()
+            loss = loss_fn(net(X_t, a_hat_t), y_t)
+            loss.backward()
+            opt.step()
+
+        # Ánh xạ thứ tự trạm từ coords -> wards_df
+        coord_to_ward = {
+            (round(float(r.kinh_do), 6), round(float(r.vi_do), 6)): (int(r.ma_khu_vuc), float(r.vi_do), float(r.kinh_do))
+            for r in wards_df.itertuples(index=False)
+        }
+        station_wards = []
+        for c in coords:
+            key = (round(float(c[0]), 6), round(float(c[1]), 6))
+            if key in coord_to_ward:
+                station_wards.append(coord_to_ward[key])
+            else:
+                # fallback theo khoảng cách gần nhất
+                diffs = (wards_df["kinh_do"] - c[0]) ** 2 + (wards_df["vi_do"] - c[1]) ** 2
+                row_w = wards_df.iloc[int(diffs.idxmin())]
+                station_wards.append((int(row_w["ma_khu_vuc"]), float(row_w["vi_do"]), float(row_w["kinh_do"])))
+
+        net.eval()
+        window = X_norm[-seq_len:].copy()
+        with torch.no_grad():
+            for step_idx, dt in enumerate(future_dates):
+                mo = dt.month
+                w_t = torch.tensor(window[None, ...], dtype=torch.float32)
+                p_norm = net(w_t, a_hat_t).numpy()[0]
+                p_real = np.clip(p_norm * std[0] + mean[0], lo, hi)
+                p_norm_clipped = (p_real - mean[0]) / std[0]
+
+                ndvi_vec = np.array([clim_ndvi.get((kv, mo), 0.38) for kv, _, _ in station_wards], dtype=np.float64)
+                tvdi_vec = np.array([clim_tvdi.get((kv, mo), 0.55) for kv, _, _ in station_wards], dtype=np.float64)
+                std_step = round(0.65 + 0.03 * step_idx, 2)
+
+                for i, (kv, v_lat, v_lng) in enumerate(station_wards):
+                    records.append({
+                        "ma_khu_vuc": kv,
+                        "thoi_gian": dt.strftime("%Y-%m-%d"),
+                        "vi_do": v_lat,
+                        "kinh_do": v_lng,
+                        "gia_tri_lst": round(float(p_real[i]), 2),
+                        "ndvi": round(float(ndvi_vec[i]), 3),
+                        "tvdi": round(float(tvdi_vec[i]), 3),
+                        "std_est": std_step,
+                    })
+
+                next_step = np.zeros((coords.shape[0], X.shape[-1]), dtype=np.float64)
+                next_step[:, 0] = p_norm_clipped
+                next_step[:, 1] = (ndvi_vec - mean[1]) / std[1]
+                next_step[:, 4] = (np.sin(2 * np.pi * mo / 12.0) - mean[4]) / std[4]
+                next_step[:, 5] = (np.cos(2 * np.pi * mo / 12.0) - mean[5]) / std[5]
+                window = np.concatenate([window[1:], next_step[None, ...]], axis=0)
+
+    elif "ARIMA" in name_upper:
+        try:
+            from statsmodels.tsa.arima.model import ARIMA
+            model_label = "ARIMA"
+        except Exception as e:
+            raise RuntimeError("Thiếu thư viện statsmodels.") from e
+
+        city_series = d.groupby("ym_date")["lst"].mean().sort_index()
+        fitted = ARIMA(city_series, order=(2, 1, 1)).fit()
+        fc_city = np.asarray(fitted.forecast(len(future_dates)), dtype=float)
+        city_mo_mean = d.groupby("month")["lst"].mean().to_dict()
+
+        for step_idx, dt in enumerate(future_dates):
+            mo = dt.month
+            base_city = float(fc_city[step_idx])
+            mo_city = float(city_mo_mean.get(mo, global_mean_lst))
+            std_step = round(0.85 + 0.04 * step_idx, 2)
+            for row_w in wards_df.itertuples(index=False):
+                kv = int(row_w.ma_khu_vuc)
+                ward_mo = float(clim_lst.get((kv, mo), ward_mean_lst.get(kv, global_mean_lst)))
+                val = float(np.clip(base_city + (ward_mo - mo_city), lo, hi))
+                records.append({
+                    "ma_khu_vuc": kv,
+                    "thoi_gian": dt.strftime("%Y-%m-%d"),
+                    "vi_do": float(row_w.vi_do),
+                    "kinh_do": float(row_w.kinh_do),
+                    "gia_tri_lst": round(val, 2),
+                    "ndvi": round(float(clim_ndvi.get((kv, mo), 0.38)), 3),
+                    "tvdi": round(float(clim_tvdi.get((kv, mo), 0.55)), 3),
+                    "std_est": std_step,
+                })
+    else:
+        # XGBoost hoặc Random Forest
+        is_xgb = "XGB" in name_upper
+        model_label = "XGBoost" if is_xgb else "Random Forest"
+        if is_xgb:
+            try:
+                import xgboost as xgb
+                reg = xgb.XGBRegressor(
+                    n_estimators=250, learning_rate=0.05, max_depth=4, subsample=0.9, random_state=SEED
+                )
+            except Exception as e:
+                raise RuntimeError("Thiếu thư viện xgboost.") from e
+        else:
+            reg = RandomForestRegressor(
+                n_estimators=250, max_depth=10, min_samples_leaf=3, random_state=SEED, n_jobs=-1
+            )
+
+        d["lag1"] = d.groupby("ma_khu_vuc")["lst"].shift(1)
+        d["lag2"] = d.groupby("ma_khu_vuc")["lst"].shift(2)
+        d["lag12"] = d.groupby("ma_khu_vuc")["lst"].shift(12)
+        d["roll3"] = d.groupby("ma_khu_vuc")["lst"].transform(lambda s: s.shift(1).rolling(3, min_periods=1).mean())
+        d["clim"] = [clim_lst.get((int(kv), int(mo)), global_mean_lst) for kv, mo in zip(d["ma_khu_vuc"], d["month"])]
+        d["lag12"] = d["lag12"].fillna(d["clim"])
+        d["ms"] = np.sin(2 * np.pi * d["month"] / 12.0)
+        d["mc"] = np.cos(2 * np.pi * d["month"] / 12.0)
+
+        train_df = d.dropna(subset=["lag1", "lag2"]).copy()
+        feats = ["kinh_do", "vi_do", "lag1", "lag2", "lag12", "roll3", "ms", "mc", "clim", "ndvi", "tvdi"]
+        reg.fit(train_df[feats], train_df["lst"])
+
+        hist = {int(kv): list(g["lst"].values) for kv, g in d.groupby("ma_khu_vuc")}
+        wards_list = list(wards_df.itertuples(index=False))
+
+        for step_idx, dt in enumerate(future_dates):
+            mo = dt.month
+            ms, mc = float(np.sin(2 * np.pi * mo / 12.0)), float(np.cos(2 * np.pi * mo / 12.0))
+            X_rows = []
+            meta_rows = []
+            for row_w in wards_list:
+                kv = int(row_w.ma_khu_vuc)
+                h = hist[kv]
+                l1 = h[-1] if len(h) >= 1 else ward_mean_lst.get(kv, global_mean_lst)
+                l2 = h[-2] if len(h) >= 2 else l1
+                c_val = float(clim_lst.get((kv, mo), ward_mean_lst.get(kv, global_mean_lst)))
+                l12 = h[-12] if len(h) >= 12 else c_val
+                r3 = float(np.mean(h[-3:])) if h else c_val
+                nd = float(clim_ndvi.get((kv, mo), 0.38))
+                tv = float(clim_tvdi.get((kv, mo), 0.55))
+                X_rows.append([float(row_w.kinh_do), float(row_w.vi_do), l1, l2, l12, r3, ms, mc, c_val, nd, tv])
+                meta_rows.append((kv, float(row_w.vi_do), float(row_w.kinh_do), nd, tv))
+
+            preds = np.clip(reg.predict(np.asarray(X_rows, dtype=float)), lo, hi)
+            std_step = round(0.60 + 0.03 * step_idx, 2)
+            for idx, (kv, v_lat, v_lng, nd, tv) in enumerate(meta_rows):
+                p_val = float(preds[idx])
+                hist[kv].append(p_val)
+                records.append({
+                    "ma_khu_vuc": kv,
+                    "thoi_gian": dt.strftime("%Y-%m-%d"),
+                    "vi_do": v_lat,
+                    "kinh_do": v_lng,
+                    "gia_tri_lst": round(p_val, 2),
+                    "ndvi": round(nd, 3),
+                    "tvdi": round(tv, 3),
+                    "std_est": std_step,
+                })
+
+    rec_df = pd.DataFrame(records)
+    rec_df["nam"] = rec_df["thoi_gian"].str[:4].astype(int)
+    yearly_summary = [
+        {
+            "nam": int(yr),
+            "avg_lst": round(float(g["gia_tri_lst"].mean()), 2),
+            "min_lst": round(float(g["gia_tri_lst"].min()), 2),
+            "max_lst": round(float(g["gia_tri_lst"].max()), 2),
+            "avg_ndvi": round(float(g["ndvi"].mean()), 3),
+        }
+        for yr, g in rec_df.groupby("nam")
+    ]
+
+    return {
+        "model": model_label,
+        "target_year": int(target_year),
+        "start_date": start_fc_date.strftime("%Y-%m-%d"),
+        "end_date": end_fc_date.strftime("%Y-%m-%d"),
+        "months_count": len(future_dates),
+        "wards_count": len(wards_df),
+        "records_count": len(records),
+        "execution_seconds": round(time.time() - t0, 2),
+        "yearly_summary": yearly_summary,
+        "records": records,
+    }

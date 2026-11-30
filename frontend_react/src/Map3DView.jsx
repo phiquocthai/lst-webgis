@@ -57,6 +57,7 @@ export default function Map3DView({
   currentDate = '',
   showBorders = true, // Cho phép người dùng bật/tắt ranh giới phường/xã (khi tắt: hiển thị đồng nhất LST/NDVI TB toàn thành phố)
   currentDateInfo = {},
+  resetViewTrigger = 0,
 }) {
   const mountRef = useRef(null);
   const sceneRef = useRef(null);
@@ -200,6 +201,14 @@ export default function Map3DView({
       }
     };
   }, []);
+
+  // Reset camera về góc nhìn toàn cảnh TP.HCM 3D khi bấm nút Toàn cảnh
+  useEffect(() => {
+    if (!resetViewTrigger || !cameraRef.current || !controlsRef.current) return;
+    cameraRef.current.position.set(2, 42, 48);
+    controlsRef.current.target.set(0, 0, 0);
+    controlsRef.current.update();
+  }, [resetViewTrigger]);
 
   // Xây dựng các khối 3D đùn đa giác (3D Extrusion) cho 167 phường/xã hoặc khối Toàn TP.HCM
   useEffect(() => {

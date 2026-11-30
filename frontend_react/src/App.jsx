@@ -526,6 +526,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
   // 3D Map, 167 Ward Panel, A4 Frame & Threshold Filter
   const [mapMode, setMapMode] = useState('2D'); // '2D' | '3D'
   const [extrusionScale, setExtrusionScale] = useState(1.0); // 1.0 | 1.5 | 2.0
+  const [reset3dTrigger, setReset3dTrigger] = useState(0);
   const [wardListOpen, setWardListOpen] = useState(false);
   const [mapFrameOpen, setMapFrameOpen] = useState(false);
   const [thresholdFilter, setThresholdFilter] = useState({
@@ -536,6 +537,13 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
   });
   const [mouseCoords, setMouseCoords] = useState({ lat: 10.7760, lng: 106.7000 });
 
+  // Future Forecast State (Dự báo tương lai đồng bộ Bản đồ + Biểu đồ + Thống kê)
+  const [forecastTargetYear, setForecastTargetYear] = useState(2027);
+  const [forecastModelName, setForecastModelName] = useState('GCN-LSTM');
+  const [forecastGenerating, setForecastGenerating] = useState(false);
+  const [forecastBanner, setForecastBanner] = useState(null);
+  const [allTimeline, setAllTimeline] = useState([]);
+
   // AI Training Form State
   const [modelsList, setModelsList] = useState([]);
   const [selectedModelId, setSelectedModelId] = useState(4); // GCN-LSTM default
@@ -544,6 +552,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
   const [normMethod, setNormMethod] = useState('Min-Max');
   const [trainingLoading, setTrainingLoading] = useState(false);
   const [trainingResult, setTrainingResult] = useState(null);
+  const [trainingError, setTrainingError] = useState('');
 
   // Benchmarks State
   const [benchmarkMetrics, setBenchmarkMetrics] = useState([]);
@@ -604,21 +613,38 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
   }, [prepDistrict, prepMissing, prepOutlier, prepThreshold, prepNorm, prepTrainEndYear]);
 
   // Phân quyền thực tế: Chỉ tài khoản đã đăng nhập có vai_tro === 'ADMIN' mới có quyền Admin
-  const isAdmin = currentUser && currentUser.vai_tro === 'ADMIN';
+  const isAdmin = Boolean(currentUser && String(currentUser.vai_tro || '').trim().toUpperCase() === 'ADMIN');
 
-  // Tự động xoá sạch thông tin cá nhân cũ trong localStorage nếu có
+  // Kiểm tra tính hợp lệ của auth_token với máy chủ khi tải trang để tránh trạng thái "Admin ảo" khi token hết hạn/thiếu
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem('auth_user');
-      if (saved) {
-        const u = JSON.parse(saved);
-        if (u && u.ten_dang_nhap && (u.ten_dang_nhap.includes('QUỐC') || u.ten_dang_nhap.includes('THÁI') || u.ten_dang_nhap.includes('khoi'))) {
-          u.ten_dang_nhap = u.vai_tro === 'ADMIN' ? 'admin' : 'viewer';
-          localStorage.setItem('auth_user', JSON.stringify(u));
-          if (setCurrentUser) setCurrentUser(u);
-        }
+    const token = localStorage.getItem('auth_token');
+    const validToken = token && token !== 'null' && token !== 'undefined';
+    if (!validToken) {
+      if (localStorage.getItem('auth_user')) {
+        localStorage.removeItem('auth_token');
+        localStorage.removeItem('auth_user');
+        if (setCurrentUser) setCurrentUser(null);
       }
-    } catch (e) { }
+      return;
+    }
+
+    fetch(`${API_BASE}/auth/me`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    })
+      .then(async (r) => {
+        if (!r.ok) {
+          localStorage.removeItem('auth_token');
+          localStorage.removeItem('auth_user');
+          if (setCurrentUser) setCurrentUser(null);
+          return;
+        }
+        const data = await r.json();
+        if (data?.user) {
+          localStorage.setItem('auth_user', JSON.stringify(data.user));
+          if (setCurrentUser) setCurrentUser(data.user);
+        }
+      })
+      .catch(() => { });
   }, []);
 
   // Người dùng thường không được phép truy cập vào mục nạp dữ liệu hay huấn luyện AI
@@ -629,9 +655,55 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
   }, [isAdmin, activeTab]);
 
   const handleResetView = () => {
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.setView([10.776, 106.700], 11);
+    setSelectedDistrict(null);
+    setSelectedPoint(null);
+
+    if (mapMode === '3D') {
+      setReset3dTrigger(prev => prev + 1);
+      return;
     }
+
+    const map = mapInstanceRef.current;
+    if (!map) return;
+
+    // Đóng mọi tooltip phường/xã đang mở
+    if (districtLayerRef.current) {
+      districtLayerRef.current.eachLayer(l => {
+        if (l.closeTooltip) l.closeTooltip();
+      });
+    }
+
+    // Tính khung bao (bounds) toàn bộ TP.HCM sau sáp nhập (loại trừ Côn Đảo)
+    let targetBounds = null;
+    try {
+      const layers = districtLayerRef.current?.getLayers?.() || [];
+      const mainland = layers.filter(l => !l.feature?.properties?.name?.includes('Côn Đảo'));
+      if (mainland.length > 0) {
+        targetBounds = L.featureGroup(mainland).getBounds();
+      } else if (geoDistricts?.features?.length > 0) {
+        const mainlandGeo = geoDistricts.features.filter(f => !f.properties?.name?.includes('Côn Đảo'));
+        if (mainlandGeo.length > 0) {
+          targetBounds = L.geoJSON({ type: 'FeatureCollection', features: mainlandGeo }).getBounds();
+        }
+      }
+    } catch (e) {
+      console.error(e);
+    }
+
+    if (!targetBounds || !targetBounds.isValid()) {
+      targetBounds = L.latLngBounds([10.35, 106.35], [11.50, 107.60]);
+    }
+
+    const w = map.getSize()?.x || window.innerWidth;
+    const padLeft = Math.min(340, Math.round(w * 0.25));
+    const padRight = Math.min(390, Math.round(w * 0.28));
+    map.invalidateSize();
+    map.flyToBounds(targetBounds, {
+      paddingTopLeft: [padLeft, 40],
+      paddingBottomRight: [padRight, 80],
+      maxZoom: 12,
+      duration: 0.7
+    });
   };
 
   const handleFlyToStation = (st) => {
@@ -658,7 +730,17 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
   const getAuthHeaders = () => {
     const token = localStorage.getItem('auth_token');
-    return token ? { 'Authorization': `Bearer ${token}` } : {};
+    if (!token || token === 'null' || token === 'undefined') return {};
+    return { 'Authorization': `Bearer ${token}` };
+  };
+
+  const handleAuthExpired = (msg) => {
+    localStorage.removeItem('auth_token');
+    localStorage.removeItem('auth_user');
+    if (setCurrentUser) setCurrentUser(null);
+    setAuthMode('login');
+    setAuthOpen(true);
+    return msg || 'Phiên đăng nhập Quản trị viên (ADMIN) đã hết hạn. Vui lòng đăng nhập lại.';
   };
 
   const loadDatasets = () => {
@@ -724,12 +806,17 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
       .then(d => setKhuVucList(d.filter(k => k.ten_khu_vuc && !k.ten_khu_vuc.includes('Côn Đảo'))))
       .catch(console.error);
 
-    fetch(`${API_BASE}/lst-data/timeline`)
+    fetch(`${API_BASE}/lst-data/timeline?include_forecast=true`)
       .then(r => r.json())
       .then(d => {
-        setTimeline(d);
-        if (d && d.length > 0) {
-          setSelectedDateIdx(d.length - 1); // latest
+        if (Array.isArray(d)) {
+          setAllTimeline(d);
+          const obsOnly = d.filter(item => !item.is_forecast);
+          const activeList = showForecast ? d : (obsOnly.length > 0 ? obsOnly : d);
+          setTimeline(activeList);
+          if (activeList.length > 0) {
+            setSelectedDateIdx(activeList.length - 1);
+          }
         }
       })
       .catch(console.error);
@@ -759,8 +846,8 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
     const curDate = timeline[selectedDateIdx]?.thoi_gian;
     if (!curDate) return;
 
-    // 1. Phủ kín nhiệt độ cho toàn bộ 167 xã/phường sau sáp nhập
-    fetch(`${API_BASE}/khu-vuc-lst?thoi_gian=${curDate}`)
+    // 1. Phủ kín nhiệt độ cho toàn bộ 167 xã/phường sau sáp nhập (gồm cả dữ liệu dự báo tương lai nếu là tháng tương lai)
+    fetch(`${API_BASE}/khu-vuc-lst?thoi_gian=${curDate}&include_forecast=true`)
       .then(r => r.json())
       .then(data => setKhuVucLst(Array.isArray(data) ? data.filter(k => k.ten_khu_vuc && !k.ten_khu_vuc.includes('Côn Đảo')) : []))
       .catch(console.error);
@@ -772,12 +859,31 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
       .catch(console.error);
   }, [selectedDateIdx, timeline]);
 
-  // Fetch dữ liệu Thống kê khu vực (Tab: statistics)
+  // Đồng bộ timeline khi bật/tắt checkbox Dự báo Tương lai
   useEffect(() => {
-    if (activeTab !== 'statistics') return;
-    setStatsLoading(true);
+    if (!allTimeline || allTimeline.length === 0) return;
+    const obsOnly = allTimeline.filter(item => !item.is_forecast);
+    const nextList = showForecast ? allTimeline : (obsOnly.length > 0 ? obsOnly : allTimeline);
+    setTimeline(nextList);
+    setSelectedDateIdx(prev => {
+      const curDate = timeline[prev]?.thoi_gian;
+      if (showForecast) {
+        const firstFc = nextList.findIndex(x => x.is_forecast);
+        if (firstFc >= 0 && (!curDate || !nextList[prev]?.is_forecast)) {
+          return firstFc;
+        }
+      }
+      if (curDate) {
+        const sameIdx = nextList.findIndex(x => x.thoi_gian === curDate);
+        if (sameIdx >= 0) return sameIdx;
+      }
+      return Math.max(0, nextList.length - 1);
+    });
+  }, [showForecast, allTimeline]);
 
-    const m = statsMonth || (timeline[selectedDateIdx]?.thoi_gian?.substring(0, 7)) || '2025-12';
+  const loadStatsData = (monthOverride) => {
+    setStatsLoading(true);
+    const m = monthOverride || statsMonth || (timeline[selectedDateIdx]?.thoi_gian?.substring(0, 7)) || '2025-12';
     const params = new URLSearchParams({
       chi_so: statsIndicator,
       thoi_gian: m,
@@ -799,16 +905,14 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
       .finally(() => {
         setStatsLoading(false);
       });
-  }, [activeTab, statsIndicator, statsMonth, statsSource, statsThreshold, statsCondition, selectedDateIdx, timeline]);
+  };
 
-  // Fetch dữ liệu Chuỗi thời gian (Tab: timeseries)
-  useEffect(() => {
-    if (activeTab !== 'timeseries') return;
+  const loadTimeseriesData = (yearOverride) => {
     setTsLoading(true);
-
     const params = new URLSearchParams({
       thang: tsMonth,
-      order: tsRankingOrder
+      order: tsRankingOrder,
+      nam_ket_thuc: String(Math.max(2030, Number(yearOverride || forecastTargetYear || 2027)))
     });
     if (tsWardId) {
       params.append('kv_id', tsWardId);
@@ -825,6 +929,95 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
       .finally(() => {
         setTsLoading(false);
       });
+  };
+
+  // Chạy mô hình AI dự báo tương lai đến targetYear (2026..2030) và cập nhật Bản đồ + Biểu đồ + Thống kê
+  const handleRunFutureForecast = async (yearOverride, modelOverride, options = {}) => {
+    const targetYr = Number(yearOverride || forecastTargetYear || 2027);
+    const modelNm = modelOverride || forecastModelName || 'GCN-LSTM';
+    setForecastGenerating(true);
+    setForecastBanner(null);
+
+    try {
+      const res = await fetch(`${API_BASE}/forecast/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ma_dataset: 1,
+          model_name: modelNm,
+          target_year: targetYr
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Lỗi khi tạo dự báo tương lai');
+
+      setForecastBanner({
+        type: 'success',
+        msg: data.message,
+        model: data.model,
+        targetYear: data.target_year,
+        yearlySummary: data.yearly_summary
+      });
+
+      // 1. Nạp lại danh sách điểm dự báo và timeline (bao gồm các tháng tương lai)
+      const [fcList, tlList] = await Promise.all([
+        fetch(`${API_BASE}/forecast`).then(r => r.json()).catch(() => []),
+        fetch(`${API_BASE}/lst-data/timeline?include_forecast=true`).then(r => r.json()).catch(() => [])
+      ]);
+
+      if (Array.isArray(fcList)) setForecastPoints(fcList);
+      if (Array.isArray(tlList) && tlList.length > 0) {
+        setAllTimeline(tlList);
+        setShowForecast(true);
+        setTimeline(tlList);
+        const targetFirstMonth = `${targetYr}-01-01`;
+        const jumpIdx = tlList.findIndex(x => x.thoi_gian >= targetFirstMonth);
+        const firstFcIdx = tlList.findIndex(x => x.is_forecast);
+        if (options.jumpToFirstForecast && firstFcIdx >= 0) {
+          setSelectedDateIdx(firstFcIdx);
+        } else if (jumpIdx >= 0) {
+          setSelectedDateIdx(jumpIdx);
+        } else if (firstFcIdx >= 0) {
+          setSelectedDateIdx(firstFcIdx);
+        }
+      }
+
+      // 2. Cập nhật dữ liệu Biểu đồ Chuỗi thời gian
+      loadTimeseriesData(targetYr);
+
+      // 3. Cập nhật dữ liệu Thống kê khu vực (chuyển sang tháng tương lai nếu đang ở tab Thống kê hoặc theo tùy chọn)
+      const futureStatsYm = `${targetYr}-${String(tsMonth || 1).padStart(2, '0')}`;
+      if (options.switchStatsToForecast || activeTab === 'statistics') {
+        setStatsMonth(futureStatsYm);
+        loadStatsData(futureStatsYm);
+      } else {
+        loadStatsData();
+      }
+
+      // 4. Cập nhật biểu đồ năm của phường đang chọn trên bản đồ (nếu có)
+      if (selectedDistrict?.id) {
+        fetch(`${API_BASE}/khu-vuc/${selectedDistrict.id}/yearly-lst`)
+          .then(r => r.json())
+          .then(yd => setSelectedDistrict(prev => prev && prev.id === selectedDistrict.id ? { ...prev, yearlyData: yd } : prev))
+          .catch(() => { });
+      }
+    } catch (err) {
+      setForecastBanner({ type: 'error', msg: err.message });
+    } finally {
+      setForecastGenerating(false);
+    }
+  };
+
+  // Fetch dữ liệu Thống kê khu vực (Tab: statistics)
+  useEffect(() => {
+    if (activeTab !== 'statistics') return;
+    loadStatsData();
+  }, [activeTab, statsIndicator, statsMonth, statsSource, statsThreshold, statsCondition, selectedDateIdx, timeline]);
+
+  // Fetch dữ liệu Chuỗi thời gian (Tab: timeseries)
+  useEffect(() => {
+    if (activeTab !== 'timeseries') return;
+    loadTimeseriesData();
   }, [activeTab, tsWardId, tsMonth, tsRankingOrder]);
 
   // Handle Play/Pause Timeline Slider
@@ -1324,11 +1517,13 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
       });
     }
 
-    // 2. AI Forecasts (if enabled and on 2026 dates)
+    // 2. AI Forecasts (hiển thị điểm dự báo theo tháng đang chọn hoặc 12 điểm đại diện)
     if (showForecast && forecastPoints.length > 0) {
       const targetDate = timeline[selectedDateIdx]?.thoi_gian;
-      // show forecast if latest date or filtered
-      const pts = forecastPoints.slice(0, 12); // sample future
+      const matched = targetDate ? forecastPoints.filter(fp => fp.thoi_gian_du_bao === targetDate) : [];
+      const sourcePts = matched.length > 0 ? matched : forecastPoints;
+      const step = Math.max(1, Math.floor(sourcePts.length / 16));
+      const pts = sourcePts.filter((_, i) => i % step === 0).slice(0, 16);
       pts.forEach(fp => {
         const color = getLSTColor(fp.gia_tri_lst_du_bao);
         const icon = L.divIcon({
@@ -1342,9 +1537,11 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
         marker.on('click', () => {
           setSelectedPoint({
             type: `Dự báo (${fp.ten_model || 'GCN-LSTM'})`,
+            name: fp.ten_khu_vuc,
             date: fp.thoi_gian_du_bao,
             lst: fp.gia_tri_lst_du_bao,
-            ndvi: 0.28,
+            ndvi: fp.ndvi ?? 0.35,
+            tvdi: fp.tvdi ?? 0.55,
             district: fp.ten_khu_vuc,
             lat: fp.vi_do,
             lng: fp.kinh_do
@@ -1354,23 +1551,29 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
         markersLayerRef.current.addLayer(marker);
       });
     }
-  }, [lstPoints, khuVucLst, forecastPoints, showObservation, stationMode, showForecast, selectedDateIdx]);
+  }, [lstPoints, khuVucLst, forecastPoints, showObservation, stationMode, showForecast, selectedDateIdx, timeline]);
 
   // Execute AI Training (Yêu cầu quyền ADMIN)
   const handleStartTraining = async () => {
     if (!isAdmin) {
-      alert('🔒 Từ chối truy cập: Chỉ Quản trị viên (ADMIN) mới có quyền khởi chạy huấn luyện mô hình.');
+      setTrainingError('🔒 Từ chối truy cập: Chỉ Quản trị viên (ADMIN) mới có quyền khởi chạy huấn luyện mô hình.');
+      return;
+    }
+    const headers = getAuthHeaders();
+    if (!headers.Authorization) {
+      setTrainingError(handleAuthExpired('Phiên đăng nhập ADMIN không còn token hợp lệ. Vui lòng đăng nhập lại.'));
       return;
     }
     setTrainingLoading(true);
     setTrainingResult(null);
+    setTrainingError('');
 
     try {
       const resp = await fetch(`${API_BASE}/training/run`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...getAuthHeaders()
+          ...headers
         },
         body: JSON.stringify({
           ma_dataset: 1,
@@ -1383,6 +1586,11 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
       });
 
       const data = await resp.json();
+      if (resp.status === 401) {
+        const msg = handleAuthExpired(data.detail);
+        setTrainingError(msg);
+        return;
+      }
       if (!resp.ok) throw new Error(data.detail || 'Lỗi huấn luyện');
       setTrainingResult(data);
 
@@ -1391,7 +1599,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
         .then(r => r.json())
         .then(d => setBenchmarkMetrics(d));
     } catch (err) {
-      alert(`Huấn luyện thất bại: ${err.message}`);
+      setTrainingError(`Huấn luyện thất bại: ${err.message}`);
     } finally {
       setTrainingLoading(false);
     }
@@ -1422,6 +1630,10 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
         })
       });
       const data = await res.json();
+      if (res.status === 401) {
+        setPrepAlert({ type: 'error', msg: handleAuthExpired(data.detail) });
+        return;
+      }
       if (!res.ok) throw new Error(data.detail || 'Lỗi khi lưu cấu hình tiền xử lý');
       setPrepAlert({ type: 'success', msg: `✅ ${data.message || 'Lưu cấu hình tiền xử lý thành công!'}` });
       loadTienXuLy();
@@ -1462,6 +1674,10 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
         body: fd
       });
       const data = await res.json();
+      if (res.status === 401) {
+        setPrepAlert({ type: 'error', msg: handleAuthExpired(data.detail) });
+        return;
+      }
       if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Lỗi nạp CSV');
       setCsvReport(data.report);
       setPrepAlert({ type: 'success', msg: `✅ ${data.message}` });
@@ -1487,6 +1703,10 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
         headers: { ...getAuthHeaders() }
       });
       const data = await res.json();
+      if (res.status === 401) {
+        setPrepAlert({ type: 'error', msg: handleAuthExpired(data.detail) });
+        return;
+      }
       if (!res.ok) throw new Error(data.detail || 'Lỗi nạp bộ dữ liệu nghiên cứu');
       setCsvReport(data.report);
       setPrepAlert({ type: 'success', msg: `✅ ${data.message}` });
@@ -1693,7 +1913,13 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
           <div className="gis-top-toolbar">
             <div className="gis-toolbar-scope">
               <MapPin size={13} color="#f97316" />
-              <span><strong>Phạm vi:</strong> TP.HCM (167 phường/xã) | <strong>Chuỗi dữ liệu:</strong> 2021 – 2025 (Landsat 8/9 & GEE)</span>
+              <span>
+                <strong>Phạm vi:</strong> TP.HCM (167 phường/xã) | <strong>Chuỗi dữ liệu:</strong>{' '}
+                {timeline && timeline.length > 0
+                  ? `${timeline[0]?.thoi_gian?.slice(0, 4) || '2021'} – ${timeline[timeline.length - 1]?.thoi_gian?.slice(0, 4) || '2025'}`
+                  : '2021 – 2025'}{' '}
+                ({showForecast && timeline.some(t => t.is_forecast) ? 'GEE & Dự báo AI' : 'Landsat 8/9 & GEE'})
+              </span>
             </div>
 
             <div className="gis-toolbar-controls">
@@ -1791,6 +2017,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                 currentDate={currentDateInfo.thoi_gian}
                 showBorders={showWardBorders}
                 currentDateInfo={currentDateInfo}
+                resetViewTrigger={reset3dTrigger}
               />
             </div>
           )}
@@ -1963,14 +2190,77 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                     Hiển thị đường ranh giới phường/xã
                   </span>
                 </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', cursor: 'pointer' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', cursor: 'pointer', fontWeight: showForecast ? 700 : 400, color: showForecast ? '#ea580c' : 'inherit' }}>
                   <input
                     type="checkbox"
                     checked={showForecast}
-                    onChange={e => setShowForecast(e.target.checked)}
+                    onChange={e => {
+                      const checked = e.target.checked;
+                      setShowForecast(checked);
+                      if (checked && !allTimeline.some(t => t.is_forecast) && !forecastGenerating) {
+                        handleRunFutureForecast(forecastTargetYear, forecastModelName, { jumpToFirstForecast: true });
+                      }
+                    }}
                   />
-                  <span>Dự báo Tương lai (GCN-LSTM / XGB)</span>
+                  <span>Dự báo Tương lai ({forecastModelName})</span>
                 </label>
+
+                <div style={{ marginTop: '4px', padding: '8px 10px', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                    <select
+                      value={forecastTargetYear}
+                      onChange={e => setForecastTargetYear(Number(e.target.value))}
+                      style={{ flex: 1, padding: '4px 6px', borderRadius: '6px', border: '1px solid #fdba74', fontSize: '12.5px', fontWeight: 600, background: '#ffffff', color: '#0f172a' }}
+                      title="Chọn năm đích cần dự báo tương lai"
+                    >
+                      <option value={2026}>Đến năm 2026</option>
+                      <option value={2027}>Đến năm 2027</option>
+                      <option value={2028}>Đến năm 2028</option>
+                      <option value={2029}>Đến năm 2029</option>
+                      <option value={2030}>Đến năm 2030</option>
+                    </select>
+                    <select
+                      value={forecastModelName}
+                      onChange={e => setForecastModelName(e.target.value)}
+                      style={{ flex: 1, padding: '4px 6px', borderRadius: '6px', border: '1px solid #fdba74', fontSize: '12.5px', fontWeight: 600, background: '#ffffff', color: '#0f172a' }}
+                      title="Chọn mô hình AI dự báo"
+                    >
+                      <option value="GCN-LSTM">GCN-LSTM</option>
+                      <option value="XGBoost">XGBoost</option>
+                      <option value="Random Forest">Random Forest</option>
+                      <option value="ARIMA">ARIMA</option>
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={forecastGenerating}
+                    onClick={() => handleRunFutureForecast(forecastTargetYear, forecastModelName, { jumpToFirstForecast: true })}
+                    style={{
+                      width: '100%',
+                      padding: '6px 10px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      background: forecastGenerating ? '#fdba74' : 'linear-gradient(135deg, #ea580c, #f97316)',
+                      color: '#ffffff',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      cursor: forecastGenerating ? 'wait' : 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                      boxShadow: '0 2px 6px rgba(234, 88, 12, 0.25)'
+                    }}
+                  >
+                    <Sparkles size={13} />
+                    {forecastGenerating ? 'Đang chạy mô hình AI...' : `Dự báo đến ${forecastTargetYear} (Bản đồ + Biểu đồ + TK)`}
+                  </button>
+                  {forecastBanner && (
+                    <div style={{ fontSize: '11.5px', lineHeight: 1.35, color: forecastBanner.type === 'error' ? '#b91c1c' : '#9a3412', fontWeight: 600 }}>
+                      {forecastBanner.type === 'error' ? `⚠️ ${forecastBanner.msg}` : `✅ ${forecastBanner.msg}`}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -2045,9 +2335,14 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
             <div className="glass-panel">
               <div className="card-header">
                 <span className="card-title">
-                  <Clock size={14} color="#10b981" />
+                  <Clock size={14} color={currentDateInfo.is_forecast ? '#ea580c' : '#10b981'} />
                   Thời điểm: {currentDateInfo.thoi_gian || 'Đang tải...'}
                 </span>
+                {currentDateInfo.is_forecast && (
+                  <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 7px', borderRadius: '10px', background: '#ffedd5', color: '#c2410c' }}>
+                    DỰ BÁO AI
+                  </span>
+                )}
               </div>
               <div className="card-body">
                 <div className="metrics-grid">
@@ -2291,7 +2586,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                   <div>
                     <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <Thermometer size={14} color="#f97316" />
-                      Diễn biến LST qua các năm (2021 – 2025):
+                      Diễn biến LST qua các năm ({selectedDistrict.yearlyData?.length > 0 ? `${selectedDistrict.yearlyData[0].nam} – ${selectedDistrict.yearlyData[selectedDistrict.yearlyData.length - 1].nam}` : '2021 – 2025'}):
                     </div>
 
                     {selectedDistrict.yearlyData && selectedDistrict.yearlyData.length > 0 ? (
@@ -2303,14 +2598,17 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'space-between',
-                              background: '#f8fafc',
+                              background: y.is_forecast ? '#fff7ed' : '#f8fafc',
                               padding: '6px 10px',
                               borderRadius: '8px',
                               fontSize: '14px',
-                              border: '1px solid var(--border-color)'
+                              border: y.is_forecast ? '1px dashed #fb923c' : '1px solid var(--border-color)'
                             }}
                           >
-                            <span style={{ fontWeight: 700, color: '#0f172a', width: '45px' }}>{y.nam}</span>
+                            <span style={{ fontWeight: 700, color: y.is_forecast ? '#c2410c' : '#0f172a', minWidth: '45px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                              {y.nam}
+                              {y.is_forecast && <span style={{ fontSize: '10px', background: '#ffedd5', color: '#c2410c', padding: '1px 4px', borderRadius: '4px', fontWeight: 700 }}>DB</span>}
+                            </span>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, padding: '0 8px' }}>
                               <div style={{ height: '6px', background: '#e2e8f0', borderRadius: '4px', flex: 1, overflow: 'hidden' }}>
                                 <div
@@ -2408,7 +2706,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
               {/* Nhãn Tháng MM/YYYY hiện tại */}
               <div className="time-slider-cur-label">
-                Tháng <span className="time-slider-date-txt">
+                Tháng <span className="time-slider-date-txt" style={{ color: currentDateInfo.is_forecast ? '#ea580c' : undefined }}>
                   {(() => {
                     const d = currentDateInfo.thoi_gian;
                     if (!d) return '--/----';
@@ -2416,6 +2714,11 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                     return `${parts[1]}/${parts[0]}`;
                   })()}
                 </span>
+                {currentDateInfo.is_forecast && (
+                  <span style={{ marginLeft: '6px', fontSize: '11px', fontWeight: 700, padding: '2px 6px', borderRadius: '10px', background: '#ffedd5', color: '#c2410c' }}>
+                    Dự báo AI
+                  </span>
+                )}
               </div>
 
               {/* Thanh kéo Timeline trực quan với phần fill đã chạy */}
@@ -2436,10 +2739,17 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                 />
               </div>
 
-              {/* Khoảng thời gian Bắt đầu -> Kết thúc (chuỗi dữ liệu 2021 -> 2025) */}
+              {/* Khoảng thời gian Bắt đầu -> Kết thúc */}
               <div className="time-slider-bounds">
                 <div>01/2021 &rarr;</div>
-                <div>12/2025</div>
+                <div>
+                  {(() => {
+                    const lastD = timeline[timeline.length - 1]?.thoi_gian;
+                    if (!lastD) return '12/2025';
+                    const p = lastD.split('-');
+                    return `${p[1]}/${p[0]}`;
+                  })()}
+                </div>
               </div>
             </div>
           )}
@@ -2485,7 +2795,7 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
                 {/* Tháng */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  <label style={{ fontSize: '13px', color: '#64748b', fontWeight: 600 }}>Tháng quan trắc</label>
+                  <label style={{ fontSize: '13px', color: '#64748b', fontWeight: 600 }}>Tháng quan trắc / dự báo</label>
                   <select
                     value={statsMonth || (timeline[selectedDateIdx]?.thoi_gian?.substring(0, 7)) || '2025-12'}
                     onChange={(e) => setStatsMonth(e.target.value)}
@@ -2498,24 +2808,31 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       color: '#0f172a',
                       background: '#ffffff',
                       cursor: 'pointer',
-                      minWidth: '120px'
+                      minWidth: '175px'
                     }}
                   >
-                    {timeline && timeline.length > 0 ? (
-                      Array.from(new Set(timeline.map(t => t.thoi_gian?.substring(0, 7)).filter(Boolean)))
+                    {(() => {
+                      const srcTimeline = allTimeline && allTimeline.length > 0 ? allTimeline : timeline;
+                      if (!srcTimeline || srcTimeline.length === 0) {
+                        return <option value="2025-12">Tháng 12/2025</option>;
+                      }
+                      const fcMap = {};
+                      srcTimeline.forEach(t => {
+                        const ym = t.thoi_gian?.substring(0, 7);
+                        if (ym) fcMap[ym] = Boolean(t.is_forecast);
+                      });
+                      return Object.keys(fcMap)
                         .sort()
                         .reverse()
                         .map(m => {
                           const [y, mon] = m.split('-');
                           return (
                             <option key={m} value={m}>
-                              Tháng {mon}/{y}
+                              Tháng {mon}/{y}{fcMap[m] ? ' (Dự báo AI)' : ''}
                             </option>
                           );
-                        })
-                    ) : (
-                      <option value="2025-12">Tháng 12/2025</option>
-                    )}
+                        });
+                    })()}
                   </select>
                 </div>
 
@@ -2610,6 +2927,57 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       background: '#ffffff'
                     }}
                   />
+                </div>
+
+                {/* Dự báo tương lai trực tiếp cho Thống kê khu vực */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <label style={{ fontSize: '13px', color: '#c2410c', fontWeight: 700 }}>Dự báo tương lai (AI)</label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <select
+                      value={forecastTargetYear}
+                      onChange={e => setForecastTargetYear(Number(e.target.value))}
+                      style={{ padding: '7px 8px', borderRadius: '8px', border: '1px solid #fdba74', fontSize: '14px', fontWeight: 600, background: '#fff7ed', color: '#9a3412', cursor: 'pointer' }}
+                    >
+                      <option value={2026}>2026</option>
+                      <option value={2027}>2027</option>
+                      <option value={2028}>2028</option>
+                      <option value={2029}>2029</option>
+                      <option value={2030}>2030</option>
+                    </select>
+                    <select
+                      value={forecastModelName}
+                      onChange={e => setForecastModelName(e.target.value)}
+                      style={{ padding: '7px 8px', borderRadius: '8px', border: '1px solid #fdba74', fontSize: '14px', fontWeight: 600, background: '#fff7ed', color: '#9a3412', cursor: 'pointer' }}
+                    >
+                      <option value="GCN-LSTM">GCN-LSTM</option>
+                      <option value="XGBoost">XGBoost</option>
+                      <option value="Random Forest">Random Forest</option>
+                      <option value="ARIMA">ARIMA</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={forecastGenerating}
+                      onClick={() => handleRunFutureForecast(forecastTargetYear, forecastModelName, { switchStatsToForecast: true })}
+                      style={{
+                        padding: '7px 14px',
+                        borderRadius: '8px',
+                        border: 'none',
+                        background: forecastGenerating ? '#fdba74' : 'linear-gradient(135deg, #ea580c, #f97316)',
+                        color: '#ffffff',
+                        fontSize: '14px',
+                        fontWeight: 700,
+                        cursor: forecastGenerating ? 'wait' : 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        whiteSpace: 'nowrap',
+                        boxShadow: '0 2px 6px rgba(234, 88, 12, 0.25)'
+                      }}
+                    >
+                      <Sparkles size={14} />
+                      {forecastGenerating ? 'Đang dự báo...' : 'Dự báo tương lai'}
+                    </button>
+                  </div>
                 </div>
 
                 {statsLoading && (
@@ -2870,9 +3238,14 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
               {/* CỘT TRÁI: GIÁ TRỊ TRUNG BÌNH THEO KHU VỰC (HORIZONTAL BAR CHART) */}
               <div style={{ background: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', padding: '20px', display: 'flex', flexDirection: 'column' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                  <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', margin: 0 }}>
-                    Giá trị trung bình theo khu vực ({statsIndicator})
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', gap: '8px', flexWrap: 'wrap' }}>
+                  <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span>Giá trị trung bình theo khu vực ({statsIndicator})</span>
+                    {statsData?.is_forecast && (
+                      <span style={{ fontSize: '12px', fontWeight: 700, padding: '2px 8px', borderRadius: '10px', background: '#ffedd5', color: '#c2410c' }}>
+                        Dự báo AI{statsData.forecast_model ? ` · ${statsData.forecast_model}` : ''}
+                      </span>
+                    )}
                   </h3>
                   {(() => {
                     const filtered = getFilteredStatsItems();
@@ -3034,8 +3407,13 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
               {/* CỘT PHẢI: BẢNG THỐNG KÊ CHI TIẾT (TABLE VIEW) */}
               <div style={{ background: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 1px 4px rgba(0,0,0,0.06)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                 <div style={{ padding: '14px 20px', borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', margin: 0 }}>
-                    Bảng thống kê chi tiết
+                  <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span>Bảng thống kê chi tiết</span>
+                    {statsData?.is_forecast && (
+                      <span style={{ fontSize: '12px', fontWeight: 700, padding: '2px 8px', borderRadius: '10px', background: '#ffedd5', color: '#c2410c' }}>
+                        Dự báo {statsMonth || statsData.thoi_gian}
+                      </span>
+                    )}
                   </h3>
                   <div style={{ fontSize: '13px', color: '#64748b' }}>
                     Đơn vị: <b>{statsIndicator === 'LST' ? '°C' : 'Chỉ số (0-1)'}</b>
@@ -3273,6 +3651,55 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       ))}
                     </select>
                   </div>
+
+                  {/* Nút chạy Dự báo tương lai cập nhật trực tiếp biểu đồ & xếp hạng */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', paddingLeft: '8px', borderLeft: '1px solid #e2e8f0' }}>
+                    <select
+                      value={forecastTargetYear}
+                      onChange={e => setForecastTargetYear(Number(e.target.value))}
+                      style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #fdba74', fontSize: '13.5px', fontWeight: 600, background: '#fff7ed', color: '#9a3412', cursor: 'pointer' }}
+                      title="Chọn năm đích cần dự báo tương lai"
+                    >
+                      <option value={2026}>Đến 2026</option>
+                      <option value={2027}>Đến 2027</option>
+                      <option value={2028}>Đến 2028</option>
+                      <option value={2029}>Đến 2029</option>
+                      <option value={2030}>Đến 2030</option>
+                    </select>
+                    <select
+                      value={forecastModelName}
+                      onChange={e => setForecastModelName(e.target.value)}
+                      style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #fdba74', fontSize: '13.5px', fontWeight: 600, background: '#fff7ed', color: '#9a3412', cursor: 'pointer' }}
+                      title="Mô hình dự báo tương lai"
+                    >
+                      <option value="GCN-LSTM">GCN-LSTM</option>
+                      <option value="XGBoost">XGBoost</option>
+                      <option value="Random Forest">Random Forest</option>
+                      <option value="ARIMA">ARIMA</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={forecastGenerating}
+                      onClick={() => handleRunFutureForecast(forecastTargetYear, forecastModelName)}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        background: forecastGenerating ? '#fdba74' : 'linear-gradient(135deg, #ea580c, #f97316)',
+                        color: '#ffffff',
+                        fontSize: '13.5px',
+                        fontWeight: 700,
+                        cursor: forecastGenerating ? 'wait' : 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      <Sparkles size={13} />
+                      {forecastGenerating ? 'Đang dự báo...' : 'Dự báo tương lai'}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -3334,13 +3761,12 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
 
                       {/* Trục X nhãn năm */}
                       {items.map((it, idx) => {
-                        if (it.nam % 2 !== 1 && it.nam !== 2027) return null; // hiện các năm lẻ: 2021, 2023, 2025, 2027
                         const xPos = getX(idx);
                         return (
                           <g key={it.nam}>
-                            <line x1={xPos} y1={svgHeight - padBottom} x2={xPos} y2={svgHeight - padBottom + 4} stroke="#94a3b8" />
-                            <text x={xPos} y={svgHeight - padBottom + 16} textAnchor="middle" fontSize="11" fill="#64748b">
-                              {it.nam}
+                            <line x1={xPos} y1={svgHeight - padBottom} x2={xPos} y2={svgHeight - padBottom + 4} stroke={it.is_forecast ? '#ea580c' : '#94a3b8'} />
+                            <text x={xPos} y={svgHeight - padBottom + 16} textAnchor="middle" fontSize="11" fontWeight={it.is_forecast ? '700' : '500'} fill={it.is_forecast ? '#ea580c' : '#64748b'}>
+                              {it.nam}{it.is_forecast ? '*' : ''}
                             </text>
                           </g>
                         );
@@ -3489,13 +3915,14 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                           {/* Đường Giả lập kịch bản (Xanh rêu nét đứt) */}
                           <path d={scPts.join(' ')} fill="none" stroke="#16a34a" strokeWidth="1.8" strokeDasharray="3 3" />
 
-                          {/* Nhãn năm trục X chuỗi dữ liệu 2021-2025 */}
-                          {[2021, 2022, 2023, 2024, 2025].map(yr => {
+                          {/* Nhãn năm trục X (tự động theo toàn bộ chuỗi năm gồm cả dự báo tương lai) */}
+                          {Array.from(new Set(series.map(s => s.nam))).sort((a, b) => a - b).map(yr => {
                             const idx = series.findIndex(s => s.nam === yr);
                             if (idx < 0) return null;
                             const x = getX(idx);
+                            const isFcYear = yr > 2025;
                             return (
-                              <text key={yr} x={x} y={h - pB + 16} textAnchor="middle" fontSize="10" fill="#64748b">
+                              <text key={yr} x={x} y={h - pB + 16} textAnchor="middle" fontSize="10" fontWeight={isFcYear ? '700' : '500'} fill={isFcYear ? '#ea580c' : '#64748b'}>
                                 {yr}
                               </text>
                             );
@@ -3822,6 +4249,11 @@ export default function App({ initialTab = 'gis', onHome, currentUser, setCurren
                       <div className="dsx-note" style={{ color: '#92400e', background: '#fffbeb', borderColor: '#fde68a' }}>
                         <Lock size={16} style={{ verticalAlign: '-2px', marginRight: 6 }} />
                         Chỉ Quản trị viên (ADMIN) mới được chạy huấn luyện.
+                      </div>
+                    )}
+                    {trainingError && (
+                      <div className="dsx-note" style={{ color: '#991b1b', background: '#fef2f2', borderColor: '#fecaca' }}>
+                        ⚠️ {trainingError}
                       </div>
                     )}
                     <button className="dsx-btn primary" onClick={handleStartTraining} disabled={trainingLoading || !isAdmin} title={isAdmin ? 'Chạy huấn luyện và đánh giá' : 'Yêu cầu quyền ADMIN'}>
